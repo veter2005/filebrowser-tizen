@@ -3,7 +3,7 @@
 // Auth: "Authorization: Bearer <token>" — either a long-lived API token
 // (created in UI / POST /api/auth/token) or a JWT returned by /api/auth/login.
 var Api = (function () {
-  var base = '', token = '';
+  var base = '', token = '', user = {};
 
   function qs(params) {
     var out = [];
@@ -59,9 +59,14 @@ var Api = (function () {
 
     sources: function () {
       return this.self().then(function (u) {
+        user = u;
         return (u.scopes || []).map(function (s) { return s.name; });
       });
     },
+
+    // Preview switches from the user's profile: {image, video, audio, office, folder, ...}
+    preview: function () { return user.preview || {}; },
+    showHidden: function () { return !!user.showHidden; },
 
     // GET /api/resources?source=&path= -> FileInfo {folders[], files[], ...}
     list: function (source, path) {

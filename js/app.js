@@ -23,7 +23,8 @@
     $('screen-connect').classList.toggle('hidden', name !== 'connect');
     $('screen-browse').classList.toggle('hidden', name !== 'browse');
     if (name === 'connect') {
-      $('path').textContent = '';
+      Grid.pause();
+      $('path').innerHTML = '';
       Nav.setItems(document.querySelectorAll('#screen-connect .focusable'));
     }
   }
@@ -48,26 +49,41 @@
     }).catch(function (e) { $('connect-status').textContent = 'Ошибка: ' + e.message; });
   }
 
-  function render(entries, title, focus) {
-    var ul = $('file-list');
-    state.entries = entries;
-    ul.innerHTML = '';
-    entries.forEach(function (e) {
-      var li = document.createElement('li');
-      li.textContent = e.name;
-      li.className = e.isDir ? 'dir' : Viewer.kindOf(e);
-      ul.appendChild(li);
+  function breadcrumbs(parts) {
+    var box = $('path');
+    box.innerHTML = '';
+    ['home'].concat(parts).forEach(function (p, i) {
+      if (i) box.appendChild(icon('chevron_right'));
+      if (!i) return box.appendChild(icon(p));
+      var s = document.createElement('span');
+      s.textContent = p;
+      box.appendChild(s);
     });
-    $('path').textContent = title;
-    $('list-empty').classList.toggle('hidden', entries.length > 0);
+    box.scrollLeft = box.scrollWidth; // the current folder is the last one
+  }
+
+  function icon(name) {
+    var i = document.createElement('i');
+    i.className = 'icon';
+    i.textContent = name;
+    return i;
+  }
+
+  // sections: [{title, items}], parts: breadcrumbs
+  function render(sections, parts, focus) {
+    state.entries = sections.reduce(function (all, s) { return all.concat(s.items); }, []);
+    $('list-empty').classList.toggle('hidden', state.entries.length > 0);
     show('browse');
-    Nav.setItems(ul.children, Math.min(focus || 0, Math.max(0, entries.length - 1)));
+    breadcrumbs(parts);
+    Grid.show(sections, focus);
   }
 
   function showSources(focus) {
     loading++;
     state.source = null;
-    render(state.sources.map(function (s) { return { name: s, source: s, path: '/', isDir: true }; }), 'Источники', focus);
+    render([{ title: 'Источники', items: state.sources.map(function (s) {
+      return { name: s, source: s, path: '/', isDir: true, icon: 'storage' };
+    }) }], [], focus);
   }
 
   // Resolves to true when the folder was opened.
@@ -77,11 +93,15 @@
       if (my !== loading) return false;
       var prefix = path.replace(/\/$/, '') + '/';
       function map(isDir) {
-        return function (f) { return { name: f.name, type: f.type, source: source, path: prefix + f.name, isDir: isDir }; };
+        return function (f) { return { name: f.name, type: f.type, source: source, path: prefix + f.name, isDir: isDir,
+          size: f.size, modified: f.modified, hasPreview: f.hasPreview }; };
       }
       state.source = source;
       state.path = path;
-      render((data.folders || []).map(map(true)).concat((data.files || []).map(map(false))), source + ': ' + path, focus);
+      function visible(f) { return !f.hidden || Api.showHidden(); }
+      render([{ title: 'Папки', items: (data.folders || []).filter(visible).map(map(true)) },
+        { title: 'Файлы', items: (data.files || []).filter(visible).map(map(false)) }],
+        [source].concat(path.split('/').filter(Boolean)), focus);
       return true;
     }).catch(function (e) {
       if (my === loading) toast('Не удалось открыть папку: ' + (e.status ? 'HTTP ' + e.status : e.message));
@@ -104,7 +124,8 @@
     loading++; // a folder still being loaded must not replace the list under the viewer
     $('toast').classList.add('hidden');
     var subs = state.entries.filter(function (x) { return !x.isDir && Subtitles.isFile(x.name); });
-    Viewer.open(items, items.indexOf(e), subs, function (last) { Nav.setIndex(state.entries.indexOf(last)); });
+    Grid.pause();
+    Viewer.open(items, items.indexOf(e), subs, function (last) { Grid.resume(); Nav.setIndex(state.entries.indexOf(last)); });
   }
 
   function onBack() {
@@ -124,6 +145,9 @@
     switch (ev.keyCode) {
       case Keys.UP: Nav.move(-1); ev.preventDefault(); break;
       case Keys.DOWN: Nav.move(1); ev.preventDefault(); break;
+      case Keys.LEFT: case Keys.RIGHT:
+        if (!inInput) { Nav.side(ev.keyCode === Keys.LEFT ? -1 : 1); ev.preventDefault(); }
+        break;
       // preventDefault: otherwise the focused button also gets a click and connects twice
       case Keys.ENTER: if (!inInput) { ev.preventDefault(); if (!ev.repeat) onEnter(); } break;
       case Keys.BACK: case Keys.ESC: onBack(); ev.preventDefault(); break;

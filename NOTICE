@@ -1,0 +1,6 @@
+This product includes files from FileBrowser Quantum
+(https://github.com/gtsteffaniak/filebrowser), Apache License 2.0:
+- js/icons.js: file type table, converted from frontend/src/utils/mimetype.js;
+- fonts/material-symbols-core-filled.woff2: subset of Material Symbols by Google
+  (https://github.com/google/material-design-icons), Apache License 2.0.
+License text: https://www.apache.org/licenses/LICENSE-2.0

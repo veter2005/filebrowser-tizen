@@ -1,7 +1,7 @@
 (function () {
   // source === null means the list of sources is shown.
   var state = { sources: [], source: null, path: '/', entries: [], history: [], screen: 'connect' };
-  var loading = 0, toastTimer = null;
+  var loading = 0, goingBack = 0, toastTimer = null;
   var $ = function (id) { return document.getElementById(id); };
 
   function registerKeys() {
@@ -11,12 +11,15 @@
     });
   }
 
-  function toast(text) {
+  // stay: shown until the next message or hideToast()
+  function toast(text, stay) {
     clearTimeout(toastTimer);
     $('toast').textContent = text;
     $('toast').classList.remove('hidden');
-    toastTimer = setTimeout(function () { $('toast').classList.add('hidden'); }, 4000);
+    if (!stay) toastTimer = setTimeout(hideToast, 4000);
   }
+
+  function hideToast() { clearTimeout(toastTimer); $('toast').classList.add('hidden'); }
 
   function show(name) {
     state.screen = name;
@@ -89,8 +92,12 @@
   // Resolves to true when the folder was opened.
   function open(source, path, focus) {
     var my = ++loading;
+    Grid.pause(); // thumbnails must not hold the connections the list needs
+    var slow = setTimeout(function () { if (my === loading) toast('Загрузка…', true); }, 500);
     return Api.list(source, path).then(function (data) {
+      clearTimeout(slow);
       if (my !== loading) return false;
+      hideToast();
       var prefix = path.replace(/\/$/, '') + '/';
       function map(isDir) {
         return function (f) { return { name: f.name, type: f.type, source: source, path: prefix + f.name, isDir: isDir,
@@ -104,7 +111,10 @@
         [source].concat(path.split('/').filter(Boolean)), focus);
       return true;
     }).catch(function (e) {
-      if (my === loading) toast('Не удалось открыть папку: ' + (e.status ? 'HTTP ' + e.status : e.message));
+      clearTimeout(slow);
+      if (my !== loading) return false;
+      if (state.screen === 'browse') Grid.resume();
+      toast('Не удалось открыть папку: ' + (e.status ? 'HTTP ' + e.status : e.message));
       return false;
     });
   }
@@ -126,7 +136,7 @@
     if (!kind) return toast('Этот тип файла пока не поддерживается');
     var items = state.entries.filter(function (x) { return Viewer.kindOf(x) === kind; });
     loading++; // a folder still being loaded must not replace the list under the viewer
-    $('toast').classList.add('hidden');
+    hideToast();
     var subs = state.entries.filter(function (x) { return !x.isDir && Subtitles.isFile(x.name); });
     Grid.pause();
     Viewer.open(items, items.indexOf(e), subs, function (last) { Grid.resume(); Nav.setIndex(state.entries.indexOf(last)); });
@@ -138,9 +148,14 @@
       return;
     }
     var prev = state.history[state.history.length - 1];
-    if (!prev) { loading++; return show('connect'); }
-    if (prev.source === null) { state.history.pop(); return showSources(prev.focus); }
-    open(prev.source, prev.path, prev.focus).then(function (ok) { if (ok) state.history.pop(); });
+    if (goingBack && goingBack === loading) return; // pressing again must not restart the request
+    if (!prev) { loading++; hideToast(); return show('connect'); }
+    if (prev.source === null) { hideToast(); state.history.pop(); return showSources(prev.focus); }
+    var opened = open(prev.source, prev.path, prev.focus), my = goingBack = loading;
+    opened.then(function (ok) {
+      if (goingBack === my) goingBack = 0;
+      if (ok) state.history.pop();
+    });
   }
 
   document.addEventListener('keydown', function (ev) {

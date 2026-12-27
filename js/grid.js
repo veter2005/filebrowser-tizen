@@ -1,6 +1,6 @@
 // Folder contents as tiles with thumbnails, like the "icons" view of the web UI.
 var Grid = (function () {
-  var COLS = 7, PARALLEL = 4, LOAD_DELAY = 150, KEEP = 2500; // KEEP: px around the screen where images stay loaded
+  var COLS = 7, PARALLEL = 4, LOAD_DELAY = 150, LOAD_MS = 30000, KEEP = 2500; // KEEP: px around the screen where images stay loaded
   var box = null, tiles = [], entries = [], loading = [], timer = null, paused = false;
 
   function el(tag, cls, text) {
@@ -40,6 +40,7 @@ var Grid = (function () {
   }
 
   function drop(job) {
+    clearTimeout(job.timer);
     job.img.onload = job.img.onerror = null;
     job.img.src = '';
     tiles[job.index].state = '';
@@ -54,6 +55,7 @@ var Grid = (function () {
   function load(i) {
     var t = tiles[i], entry = entries[i], img = new Image(), job = { index: i, img: img };
     function done(state) {
+      clearTimeout(job.timer);
       loading.splice(loading.indexOf(job), 1);
       t.state = state;
       next();
@@ -69,6 +71,8 @@ var Grid = (function () {
     };
     img.onerror = function () { done('error'); }; // the type icon stays
     img.src = Api.previewUrl(entry.source, entry.path, 'small');
+    // A silent connection must not hold the queue forever.
+    job.timer = setTimeout(function () { drop(job); done('error'); }, LOAD_MS);
   }
 
   function unload(t) {

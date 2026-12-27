@@ -5,7 +5,7 @@ var Viewer = (function () {
   var NATIVE_IMAGE_EXT = /\.(jpe?g|png|gif|webp|bmp|svg)$/i;
   var VIDEO_EXT = /\.(mp4|m4v|mkv|webm|mov|avi|ts|m2ts|mts|mpe?g|wmv|flv|3gp)$/i;
   var AUDIO_EXT = /\.(mp3|m4a|aac|flac|ogg|oga|opus|wav|wma)$/i;
-  var SEEK_STEP = 10, SEEK_DELAY = 350, OSD_MS = 4000, HEAD_BYTES = 1048576;
+  var SEEK_STEP = 10, SEEK_DELAY = 350, FLIP_DELAY = 250, OSD_MS = 4000, HEAD_BYTES = 1048576;
   var HINTS = { image: 'Вверх / вниз: поворот', video: 'Вверх: звук, субтитры, список', audio: 'Вверх / вниз: выбор трека, Enter: включить' };
   var PAUSE_NOTE = 'Звук сменится после паузы';
 
@@ -19,7 +19,8 @@ var Viewer = (function () {
   var TABS = ['audio', 'subs', 'list'];
   var asking = null, fromStart = false; // question "continue or from the start": saved position, choice
   var imageExif = 1; // EXIF orientation the shown picture still needs
-  var loader = null, seekTarget = null, seekTimer = null, osdTimer = null;
+  var cancelImage = null, flipped = 0; // stops the requests of the current photo; time of the last flip
+  var seekTarget = null, seekTimer = null, osdTimer = null;
 
   // Extension first: the server may report a generic type for some containers.
   function kindOf(entry) {
@@ -97,7 +98,7 @@ var Viewer = (function () {
     audioNote('');
     Subtitles.stop($('viewer-subs'));
     subStatus('');
-    if (loader) { loader.onload = loader.onerror = null; loader.src = ''; loader = null; }
+    if (cancelImage) { cancelImage(); cancelImage = null; }
     Visualizer.stop();
     Progress.stop(player);
     asking = null;
@@ -258,9 +259,27 @@ var Viewer = (function () {
     return false;
   }
 
+  // Photos flipped past quickly are not requested at all.
   function showImage(item) {
-    var my = gen, native = NATIVE_IMAGE_EXT.test(item.name), full = false;
+    var now = Date.now(), fast = now - flipped < 2 * FLIP_DELAY;
+    flipped = now;
     message('Загрузка…');
+    if (!fast) return loadImage(item);
+    var timer = setTimeout(function () { loadImage(item); }, FLIP_DELAY);
+    cancelImage = function () { clearTimeout(timer); };
+  }
+
+  function loadImage(item) {
+    var my = gen, native = NATIVE_IMAGE_EXT.test(item.name), full = false;
+    var quick = null, loader = new Image(), ctl = new AbortController();
+    // The TV has 6 connections to the server. Requests left behind take all of them,
+    // and then even the folder list cannot be loaded.
+    cancelImage = function () {
+      ctl.abort();
+      [quick, loader].forEach(function (img) {
+        if (img) { img.onload = img.onerror = null; img.src = ''; }
+      });
+    };
 
     function set(src, isFull, exif) {
       if (my !== gen || (full && !isFull)) return;
@@ -274,15 +293,15 @@ var Viewer = (function () {
     // Previews come from the server already upright, the original file may not.
     // Quick preview (max 1024 px) first, the full picture replaces it when loaded.
     if (native) {
-      var quick = new Image(), quickUrl = Api.previewUrl(item.source, item.path, 'xlarge');
+      quick = new Image();
+      var quickUrl = Api.previewUrl(item.source, item.path, 'xlarge');
       quick.onload = function () { set(quickUrl, false, 1); };
       quick.src = quickUrl;
     }
     // HEIC and RAW are converted by the server ("original" preview).
     var url = native ? Api.downloadUrl(item.source, item.path, true)
                      : Api.previewUrl(item.source, item.path, 'original');
-    loader = new Image();
-    var exif = native ? Orientation.pending(item, $('viewer-image')) : Promise.resolve(1);
+    var exif = native ? Orientation.pending(item, $('viewer-image'), ctl) : Promise.resolve(1);
     loader.onload = function () { exif.then(function (o) { set(url, true, o); }); };
     loader.onerror = function () {
       if (my === gen && !$('viewer-image').hasAttribute('src')) message('Не удалось открыть изображение');

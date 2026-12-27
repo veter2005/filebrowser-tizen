@@ -4,6 +4,7 @@
 // (created in UI / POST /api/auth/token) or a JWT returned by /api/auth/login.
 var Api = (function () {
   var base = '', token = '', user = {};
+  var LIST_MS = 10000, LIST_RETRY_MS = 30000;
 
   function qs(params) {
     var out = [];
@@ -69,8 +70,22 @@ var Api = (function () {
     showHidden: function () { return !!user.showHidden; },
 
     // GET /api/resources?source=&path= -> FileInfo {folders[], files[], ...}
+    // A connection may go silent without an error: the first try is dropped and repeated.
     list: function (source, path) {
-      return req('/api/resources' + qs({ source: source, path: path || '/' }));
+      function attempt(ms, retry) {
+        var ctl = new AbortController(), late = false;
+        var timer = setTimeout(function () { late = true; ctl.abort(); }, ms);
+        return req('/api/resources' + qs({ source: source, path: path || '/' }), { signal: ctl.signal }).then(function (data) {
+          clearTimeout(timer);
+          return data;
+        }, function (e) {
+          clearTimeout(timer);
+          if (!late) throw e;
+          if (retry) return attempt(LIST_RETRY_MS, false);
+          throw new Error('сервер не отвечает');
+        });
+      }
+      return attempt(LIST_MS, true);
     },
 
     // GET /api/tools/search?query=&scope=<source>:<path>&limit= -> SearchResult[]
@@ -99,8 +114,9 @@ var Api = (function () {
 
     // First bytes of a file -> ArrayBuffer. Aborts if the server ignores Range:
     // otherwise the whole movie would be downloaded into memory.
-    head: function (source, path, bytes) {
-      var ctl = new AbortController();
+    // ctl: optional AbortController of the caller.
+    head: function (source, path, bytes, ctl) {
+      ctl = ctl || new AbortController();
       return fetch(base + '/api/resources/download' + qs({ source: source, file: path }), {
         headers: { Authorization: 'Bearer ' + token, Range: 'bytes=0-' + (bytes - 1) }, signal: ctl.signal
       }).then(function (r) {

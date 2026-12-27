@@ -33,9 +33,9 @@ var Orientation = (function () {
   return {
     // Resolves to the EXIF orientation still to be applied to the full picture.
     // Chromium 81+ applies it by itself, Tizen 5.5 and 6.0 do not.
-    pending: function (item, img) {
+    pending: function (item, img, ctl) {
       if (getComputedStyle(img).imageOrientation === 'from-image' || !/\.jpe?g$/i.test(item.name)) return Promise.resolve(1);
-      return Api.head(item.source, item.path, HEAD_BYTES).then(parse).catch(function () { return 1; });
+      return Api.head(item.source, item.path, HEAD_BYTES, ctl).then(parse).catch(function () { return 1; });
     },
 
     // Manual rotation of a file in degrees, remembered on the TV; the file is not changed.

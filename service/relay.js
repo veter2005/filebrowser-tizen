@@ -44,6 +44,12 @@ function request(method, u, headers) {
 // player's position, whether or not the player is reading, so it goes on during a pause.
 var BLOCK = 512 * 1024, AHEAD_SEC = 300, BACK = 8, MIN_BLOCKS = 48, MAX_BLOCKS = 1024;
 var LOW_MEMORY = 220 * 1024 * 1024, STALL_MS = 3000, RETRIES = 8;
+// With asymmetric routing a firewall sees half of the traffic and drops every connection about
+// 35 s old, without an error. A connection is replaced before that: a fraction of a second
+// instead of the 4 s the watchdog needs.
+var ROTATE_MS = 25000;
+// Data comes in pieces of 16 KB. Passing on each one takes a whole core of the TV.
+var FLUSH_MS = 40, PIECE = 256 * 1024;
 var cache = null; // one file at a time
 
 function freeMemory() {
@@ -56,6 +62,7 @@ function Cache(u) {
   var up = null, upRes = null, fill = null, fillAt = 0, fillIndex = 0, held = false, failures = 0, retry = null, dead = false;
   this.u = u; this.duration = 0; this.size = 0;
   var meta = null, waiting = [], lastData = 0, connects = 0, total = 0, stalls = 0;
+  var since = 0, flush = null; // since: when the connection was opened
   // A connection that went silent without an error
   var watchdog = setInterval(function () {
     if (up && !held && Date.now() - lastData > STALL_MS) { stalls++; broken(up); }
@@ -111,7 +118,7 @@ function Cache(u) {
   function connect(index) {
     dropUp();
     fillIndex = index; fillAt = 0;
-    lastData = Date.now(); connects++;
+    since = lastData = Date.now(); connects++;
     var r = up = request('GET', u, { Range: 'bytes=' + index * BLOCK + '-' });
     r.on('error', function (e) { if (r === up && !meta) fail(502, {}, String(e.code || e.message)); broken(r); });
     r.on('response', function (res) {
@@ -152,11 +159,21 @@ function Cache(u) {
       blocks[fillIndex++] = fill;
       fill = null; fillAt = 0; whole = true;
     }
-    readers.slice().forEach(function (r) { r.go(); });
-    if (whole) pump();
+    if (whole) {
+      feed();
+      pump();
+      if (upRes && !held && old()) connect(missing(fillIndex));
+    } else if (!flush) flush = setTimeout(feed, FLUSH_MS);
+  }
+
+  function feed() {
+    clearTimeout(flush);
+    flush = null;
+    readers.slice().forEach(function (r) { r.go(true); });
   }
 
   // Keeps the upstream connection where it is needed.
+  function old() { return Date.now() - since > ROTATE_MS; }
   function pump() {
     if (dead || !meta || retry) return;
     var next = missing(cur()), end = Math.ceil(self.size / BLOCK), c = cur();
@@ -166,7 +183,7 @@ function Cache(u) {
       return;
     }
     if (up && !upRes) { if (fillIndex === next) return; }
-    else if (up && fillIndex === next) { if (held) { held = false; lastData = Date.now(); upRes.resume(); } return; }
+    else if (up && fillIndex === next && !(held && old())) { if (held) { held = false; lastData = Date.now(); upRes.resume(); } return; }
     connect(next);
   }
 
@@ -192,13 +209,14 @@ function Cache(u) {
       var reader = {
         at: function () { return at; },
         kill: function () { req.socket.destroy(); },
-        go: function () {
+        // partial: also what has arrived of the block being filled
+        go: function (partial) {
           var newest = readers[readers.length - 1] === reader;
           while (!busy && at <= last) {
             var i = Math.floor(at / BLOCK), off = at - i * BLOCK, b = blocks[i], have = b ? blockLength(i) : 0;
-            if (!b && fill && i === fillIndex) { b = fill; have = fillAt; }
+            if (!b && partial && fill && i === fillIndex) { b = fill; have = fillAt; }
             if (off >= have) break;
-            var n = Math.min(have - off, 65536, last - at + 1);
+            var n = Math.min(have - off, PIECE, last - at + 1);
             // A copy: the block may be reused before the socket has sent it.
             var piece = Buffer.allocUnsafe ? Buffer.allocUnsafe(n) : new Buffer(n);
             b.copy(piece, 0, off, off + n);
@@ -220,7 +238,7 @@ function Cache(u) {
       res.on('close', remove);
       readers.push(reader);
       position = start;
-      reader.go();
+      reader.go(true);
       pump();
     }
     if (meta) return begin();
@@ -241,6 +259,7 @@ function Cache(u) {
     if (dead) return;
     dead = true;
     clearTimeout(retry);
+    clearTimeout(flush);
     clearInterval(watchdog);
     dropUp();
     blocks = {};

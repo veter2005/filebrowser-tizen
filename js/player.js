@@ -44,11 +44,12 @@ function Html5Player(video, emit) {
 function AvPlayer(emit) {
   var av = webapis.avplay;
   var gen = 0; // late callbacks of a closed file are ignored
+  var held = false; // stopped by the viewer to load ahead, still "playing" for the user
   var ready, want, seeking, buffering, nextSeek, nextAudio, started, time, duration;
 
   function clear() {
     ready = seeking = buffering = started = false;
-    want = false;
+    want = held = false;
     nextSeek = nextAudio = null;
     time = 0; duration = NaN;
   }
@@ -78,8 +79,8 @@ function AvPlayer(emit) {
     try {
       if (nextSeek !== null) return startSeek();
       var state = av.getState();
-      if (want && state !== 'PLAYING') { av.play(); emit('playing'); }
-      if (!want && state === 'PLAYING') { av.pause(); emit('pause'); }
+      if (want && !held && state !== 'PLAYING') { av.play(); emit('playing'); }
+      if ((!want || held) && state === 'PLAYING') { av.pause(); if (!want) emit('pause'); }
     } catch (e) { fail(e.name); }
   }
 
@@ -155,8 +156,11 @@ function AvPlayer(emit) {
         }), guard(function (e) { fail(e && e.name || e); }));
       } catch (e) { fail(e.name); }
     },
-    play: function () { want = true; sync(); },
-    pause: function () { want = false; sync(); },
+    play: function () { want = true; if (held) emit('time'); sync(); },
+    pause: function () { want = false; if (held) emit('pause'); sync(); },
+    hold: function (on) { held = on; sync(); },
+    // Supposed to be moving. The short stops of the TV to load a second or two count as slow playback.
+    get running() { return started && want && !held && !seeking; },
     seek: function (sec) { nextSeek = sec; sync(); },
     stop: function () {
       gen++;

@@ -69,6 +69,10 @@ var Viewer = (function () {
 
   // How much is already loaded ahead (TV only, see relay.js)
   var aheadTimer = null;
+  // A TV that gets data too slowly plays in slow motion and says nothing. Then playback stops
+  // until HOLD_SEC are loaded.
+  var HOLD_SEC = 25, HOLD_MS = 45000, PACE_MS = 4000, MIN_PACE = 0.9;
+  var pace = null, slow = 0, holding = 0; // start of the measured period; slow periods in a row; time when stopped
   function showAhead(s) {
     var d = player ? player.duration : 0, sec = s && d > 0 && isFinite(d) ? s.ahead / s.size * d : 0;
     $('viewer-ahead').textContent = sec ? 'Запас ' + fmt(sec) : '';
@@ -81,13 +85,37 @@ var Viewer = (function () {
       Relay.status(player && player.duration).then(function (s) {
         if (my !== gen) return;
         showAhead(s);
+        checkPace(s);
         watchAhead();
       });
     }, 1000);
   }
 
+  function checkPace(s) {
+    var now = Date.now(), t = player.currentTime, sec = s ? s.ahead / s.size * player.duration : 0;
+    if (holding) {
+      if (!s || s.full || sec >= HOLD_SEC || now - holding > HOLD_MS) return release();
+      message(player.paused ? '' : 'Загрузка… ' + Math.round(sec) + ' из ' + HOLD_SEC + ' с');
+      return;
+    }
+    if (!s || !player.running) { pace = null; return; }
+    if (!pace) { pace = { at: now, t: t }; return; }
+    if (now - pace.at < PACE_MS) return;
+    slow = (t - pace.t) * 1000 / (now - pace.at) < MIN_PACE && sec < 2 ? slow + 1 : 0;
+    pace = { at: now, t: t };
+    // The first seconds after a start or a seek are always slow.
+    if (slow < 2) return;
+    holding = now;
+    player.hold(true);
+  }
+  function release() {
+    if (holding && player) { holding = 0; message(''); player.hold(false); }
+    pace = null; slow = holding = 0;
+  }
+
   function reset() {
     gen++;
+    pace = null; slow = holding = 0;
     clearTimeout(aheadTimer);
     showAhead(null);
     clearTimeout(seekTimer);
@@ -408,7 +436,7 @@ var Viewer = (function () {
     updateProgress();
     showOsd();
     clearTimeout(seekTimer);
-    seekTimer = setTimeout(function () { v.seek(seekTarget); seekTarget = null; }, SEEK_DELAY);
+    seekTimer = setTimeout(function () { release(); v.seek(seekTarget); seekTarget = null; }, SEEK_DELAY);
   }
 
   function close() {

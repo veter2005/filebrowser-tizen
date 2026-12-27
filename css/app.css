@@ -60,8 +60,11 @@ body.avplay, .avplay #viewer { background: transparent; }
 #viewer-count { margin-left: 40px; flex-shrink: 0; color: #bbb; }
 #viewer-progress { display: flex; align-items: center; margin-top: 24px; }
 .kind-image #viewer-progress { display: none; }
-#viewer-track { flex: 1; height: 10px; background: #444; border-radius: 5px; overflow: hidden; }
-#viewer-bar { width: 0; height: 100%; background: #4a9eff; }
+#viewer-track { position: relative; flex: 1; height: 10px; background: #444; border-radius: 5px; overflow: hidden; }
+#viewer-bar { position: relative; width: 0; height: 100%; background: #4a9eff; }
+#viewer-buffer { position: absolute; top: 0; left: 0; width: 0; height: 100%; background: #8a8a8a; }
+#viewer-ahead { margin-left: 32px; font-size: 26px; color: #aaa; white-space: pre; }
+#viewer-ahead:empty { display: none; }
 #viewer-time { margin-left: 40px; white-space: pre; }
 .kind-audio #viewer-osd { bottom: 90px; width: 1280px; background: none; }
 .kind-audio #viewer-message { left: 60px; width: 1160px; }

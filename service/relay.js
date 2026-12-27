@@ -1,9 +1,10 @@
 // Media relay for TVs with Tizen 5.5. Their player cannot seek when both Content-Length and
 // Content-Range arrive in lower case, which is how Envoy (Cilium, Istio) sends them.
 // This service runs on the TV, listens on the loopback only and repeats the server's
-// answer with the usual capital letters. Old Node.js: ES5 only.
+// answer with the usual capital letters. It also reads ahead, see Cache.
+// Old Node.js (4.4): ES5 only.
 var http = require('http'), https = require('https'), url = require('url'), fs = require('fs'), path = require('path');
-var PORT = 28471, IDLE_MS = 10 * 60 * 1000;
+var PORT = 28471, IDLE_MS = 10 * 60 * 1000, FORGET_MS = 90 * 1000;
 var server = null, key = null, open = 0, lastUse = Date.now(), timer = null;
 var agent = null;
 
@@ -21,42 +22,277 @@ function roots() {
 
 function capital(name) { return name.replace(/(^|-)([a-z])/g, function (s) { return s.toUpperCase(); }); }
 
+function copyHeaders(from) {
+  var out = {};
+  Object.keys(from).forEach(function (h) {
+    if (!/^(connection|keep-alive|transfer-encoding|set-cookie)$/.test(h)) out[capital(h)] = from[h];
+  });
+  return out;
+}
+
+function request(method, u, headers) {
+  var target = url.parse(u), secure = target.protocol === 'https:';
+  headers['Accept-Encoding'] = 'identity';
+  return (secure ? https : http).request({
+    hostname: target.hostname, port: target.port || (secure ? 443 : 80), path: target.path,
+    method: method, headers: headers, agent: secure ? httpsAgent() : false
+  });
+}
+
+// --- Read-ahead cache ---
+// The file is kept in memory as blocks. One upstream connection fills them ahead of the
+// player's position, whether or not the player is reading, so it goes on during a pause.
+var BLOCK = 512 * 1024, AHEAD_SEC = 300, BACK = 8, MIN_BLOCKS = 48, MAX_BLOCKS = 1024;
+var LOW_MEMORY = 220 * 1024 * 1024, STALL_MS = 3000, RETRIES = 8;
+var cache = null; // one file at a time
+
+function freeMemory() {
+  try { return Number(/MemAvailable:\s+(\d+)/.exec(fs.readFileSync('/proc/meminfo', 'utf8'))[1]) * 1024; }
+  catch (e) { return require('os').freemem(); }
+}
+
+function Cache(u) {
+  var self = this, blocks = {}, count = 0, limit = MAX_BLOCKS, readers = [], position = 0;
+  var up = null, upRes = null, fill = null, fillAt = 0, fillIndex = 0, held = false, failures = 0, retry = null, dead = false;
+  this.u = u; this.duration = 0; this.size = 0;
+  var meta = null, waiting = [], lastData = 0, connects = 0, total = 0, stalls = 0;
+  // A connection that went silent without an error
+  var watchdog = setInterval(function () {
+    if (up && !held && Date.now() - lastData > STALL_MS) { stalls++; broken(up); }
+  }, 1000);
+
+  function cur() { return Math.floor(position / BLOCK); }
+
+  // How many blocks to keep ahead: five minutes, or as much as the memory allows.
+  function ahead() {
+    var want = self.duration ? Math.ceil(self.size / self.duration * AHEAD_SEC / BLOCK) : MAX_BLOCKS;
+    return Math.max(4, Math.min(want, limit - BACK - 2));
+  }
+
+  function victim() {
+    var c = cur(), old = -1, far = -1;
+    Object.keys(blocks).forEach(function (k) {
+      k = Number(k);
+      if (k < c - BACK) { if (old < 0 || k < old) old = k; } else if (k > far) far = k;
+    });
+    return old >= 0 ? old : far;
+  }
+
+  function buffer() {
+    if (count % 16 === 0 && count >= MIN_BLOCKS && count < limit && freeMemory() < LOW_MEMORY) limit = count;
+    if (count >= limit) {
+      var v = victim(), b = blocks[v];
+      delete blocks[v];
+      return b;
+    }
+    count++;
+    return Buffer.allocUnsafe ? Buffer.allocUnsafe(BLOCK) : new Buffer(BLOCK);
+  }
+
+  function blockLength(i) { return Math.min(BLOCK, self.size - i * BLOCK); }
+
+  // First block at or after i that is not in memory
+  function missing(i) { while (blocks[i]) i++; return i; }
+
+  function dropUp() {
+    var r = up;
+    up = upRes = null; held = false;
+    if (fill) { fill = null; count--; }
+    if (r) { r.removeAllListeners('response'); r.on('error', function () {}); r.abort(); }
+  }
+
+  function broken(r) {
+    if (r !== up || dead) return;
+    dropUp();
+    if (!meta || ++failures > RETRIES) return self.close();
+    retry = setTimeout(function () { retry = null; pump(); }, Math.min(5000, 250 * failures * failures));
+  }
+
+  function connect(index) {
+    dropUp();
+    fillIndex = index; fillAt = 0;
+    lastData = Date.now(); connects++;
+    var r = up = request('GET', u, { Range: 'bytes=' + index * BLOCK + '-' });
+    r.on('error', function (e) { if (r === up && !meta) fail(502, {}, String(e.code || e.message)); broken(r); });
+    r.on('response', function (res) {
+      if (r !== up) return;
+      var m = /^bytes (\d+)-\d+\/(\d+)$/.exec(res.headers['content-range'] || '');
+      if (res.statusCode !== 206 || !m || Number(m[1]) !== index * BLOCK || (meta && Number(m[2]) !== self.size)) {
+        if (meta) return broken(r);
+        // An error, or a server without ranges: nothing to cache, hand the request over.
+        dropUp();
+        return fail(0);
+      }
+      if (!meta) {
+        self.size = Number(m[2]);
+        meta = copyHeaders(res.headers);
+        delete meta['Content-Range']; delete meta['Content-Length'];
+        waiting.splice(0).forEach(function (w) { w.ok(); });
+      }
+      upRes = res;
+      res.on('data', function (d) { if (r === up) store(d); });
+      res.on('end', function () { if (r === up) { if (fillIndex * BLOCK + fillAt < self.size) broken(r); else dropUp(); } });
+      res.on('aborted', function () { broken(r); });
+      res.on('error', function () { broken(r); });
+    });
+    r.end();
+  }
+
+  function store(d) {
+    var from = 0, whole = false;
+    failures = 0;
+    lastData = Date.now(); total += d.length;
+    while (from < d.length) {
+      if (!fill) fill = buffer();
+      var n = Math.min(blockLength(fillIndex) - fillAt, d.length - from);
+      d.copy(fill, fillAt, from, from + n);
+      fillAt += n; from += n;
+      if (fillAt < blockLength(fillIndex)) break;
+      if (blocks[fillIndex]) count--; // already had it
+      blocks[fillIndex++] = fill;
+      fill = null; fillAt = 0; whole = true;
+    }
+    readers.slice().forEach(function (r) { r.go(); });
+    if (whole) pump();
+  }
+
+  // Keeps the upstream connection where it is needed.
+  function pump() {
+    if (dead || !meta || retry) return;
+    var next = missing(cur()), end = Math.ceil(self.size / BLOCK), c = cur();
+    var full = next >= end || next - c >= ahead();
+    if (full) {
+      if (upRes && !held) { held = true; upRes.pause(); }
+      return;
+    }
+    if (up && !upRes) { if (fillIndex === next) return; }
+    else if (up && fillIndex === next) { if (held) { held = false; lastData = Date.now(); upRes.resume(); } return; }
+    connect(next);
+  }
+
+  function fail(code, headers, text) {
+    waiting.splice(0).forEach(function (w) { w.bad(code, headers, text); });
+    self.close();
+  }
+
+  this.serve = function (req, res, bypass) {
+    var m = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || ''), start = m ? Number(m[1]) : 0;
+    if (req.headers.range && !m) return bypass();
+    function begin() {
+      if (res.finished || req.socket.destroyed) return;
+      if (start >= self.size) { res.writeHead(416, { 'Content-Range': 'bytes */' + self.size }); return res.end(); }
+      var last = m && m[2] ? Math.min(Number(m[2]), self.size - 1) : self.size - 1, h = {};
+      Object.keys(meta).forEach(function (k) { h[k] = meta[k]; });
+      h['Accept-Ranges'] = 'bytes';
+      h['Content-Length'] = last - start + 1;
+      if (m) h['Content-Range'] = 'bytes ' + start + '-' + last + '/' + self.size;
+      res.writeHead(m ? 206 : 200, h);
+      var at = start, busy = false;
+      var pumped = -1;
+      var reader = {
+        at: function () { return at; },
+        kill: function () { req.socket.destroy(); },
+        go: function () {
+          var newest = readers[readers.length - 1] === reader;
+          while (!busy && at <= last) {
+            var i = Math.floor(at / BLOCK), off = at - i * BLOCK, b = blocks[i], have = b ? blockLength(i) : 0;
+            if (!b && fill && i === fillIndex) { b = fill; have = fillAt; }
+            if (off >= have) break;
+            var n = Math.min(have - off, 65536, last - at + 1);
+            // A copy: the block may be reused before the socket has sent it.
+            var piece = new Buffer(n);
+            b.copy(piece, 0, off, off + n);
+            at += n;
+            if (newest) position = at;
+            busy = !res.write(piece);
+          }
+          if (at > last) { remove(); res.end(); }
+        }
+      };
+      function remove() {
+        var i = readers.indexOf(reader);
+        if (i < 0) return;
+        readers.splice(i, 1);
+        // An older request takes over.
+        if (i === readers.length && i > 0) { position = readers[i - 1].at(); pump(); }
+      }
+      res.on('drain', function () { busy = false; reader.go(); if (cur() !== pumped) { pumped = cur(); pump(); } });
+      res.on('close', remove);
+      readers.push(reader);
+      position = start;
+      reader.go();
+      pump();
+    }
+    if (meta) return begin();
+    waiting.push({ ok: begin, bad: function (code, headers, text) {
+      if (!code) return bypass();
+      res.writeHead(code, headers); res.end(text);
+    } });
+    if (!up) { position = start; connect(cur()); }
+  };
+
+  this.info = function () {
+    var bytes = Math.max(0, Math.min(self.size, missing(cur()) * BLOCK) - position);
+    return { position: position, ahead: bytes, size: self.size, memory: count * BLOCK, limit: limit * BLOCK, free: freeMemory(), readers: readers.length, connects: connects, stalls: stalls, total: total,
+      full: held || missing(cur()) * BLOCK >= self.size };
+  };
+
+  this.close = function () {
+    if (dead) return;
+    dead = true;
+    clearTimeout(retry);
+    clearInterval(watchdog);
+    dropUp();
+    blocks = {};
+    if (cache === self) cache = null;
+    readers.splice(0).forEach(function (r) { r.kill(); });
+    waiting.splice(0).forEach(function (w) { w.bad(502, {}, ''); });
+  };
+}
+
+// --- Requests ---
+
 function handle(req, res) {
   var q = url.parse(req.url, true).query;
   if (!key || q.k !== key) { res.writeHead(403); return res.end(); }
   lastUse = Date.now();
-  if (!q.u) { res.writeHead(200, { 'Access-Control-Allow-Origin': '*' }); return res.end('relay ' + process.version); }
-  var target = url.parse(q.u), secure = target.protocol === 'https:';
-  if (!secure && target.protocol !== 'http:') { res.writeHead(400); return res.end(); }
-  var headers = { 'Accept-Encoding': 'identity' };
-  ['range', 'if-range', 'user-agent', 'accept'].forEach(function (h) { if (req.headers[h]) headers[capital(h)] = req.headers[h]; });
+  if (!q.u) {
+    if (q.close && cache) cache.close();
+    if (q.d && cache) cache.duration = Number(q.d) || 0;
+    res.writeHead(200, { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify(cache ? cache.info() : {}));
+  }
+  if (!/^https?:/.test(q.u)) { res.writeHead(400); return res.end(); }
   var done = false;
   open++;
   function end() { if (!done) { done = true; open--; lastUse = Date.now(); } }
-  var up;
-  try {
-    up = (secure ? https : http).request({
-      hostname: target.hostname, port: target.port || (secure ? 443 : 80), path: target.path,
-      method: req.method, headers: headers, agent: secure ? httpsAgent() : false
-    });
-  } catch (e) { end(); res.writeHead(502); return res.end(); }
+  res.on('close', end);
+  res.on('finish', end);
+  if (req.method !== 'GET') return direct(req, res, q.u);
+  if (!cache || cache.u !== q.u) {
+    if (cache) cache.close();
+    cache = new Cache(q.u);
+  }
+  cache.serve(req, res, function () { direct(req, res, q.u); });
+}
+
+// Without the cache
+function direct(req, res, u) {
+  var headers = {};
+  ['range', 'if-range', 'user-agent', 'accept'].forEach(function (h) { if (req.headers[h]) headers[capital(h)] = req.headers[h]; });
+  var up = request(req.method, u, headers);
   up.on('response', function (r) {
-    var out = {};
-    Object.keys(r.headers).forEach(function (h) {
-      if (!/^(connection|keep-alive|transfer-encoding|set-cookie)$/.test(h)) out[capital(h)] = r.headers[h];
-    });
-    res.writeHead(r.statusCode, out);
+    res.writeHead(r.statusCode, copyHeaders(r.headers));
     r.on('aborted', function () { req.socket.destroy(); });
     r.pipe(res);
   });
   up.on('error', function (e) {
     if (res.headersSent) return req.socket.destroy();
-    res.writeHead(502, { 'Access-Control-Allow-Origin': '*' });
+    res.writeHead(502);
     res.end(String(e.code || e.message));
   });
   // The player drops the connection on every seek.
-  res.on('close', function () { up.abort(); end(); });
-  res.on('finish', end);
+  res.on('close', function () { up.abort(); });
   up.end();
 }
 
@@ -68,7 +304,11 @@ function start() {
   server.timeout = 0; // a paused film keeps its connection
   server.on('error', quit);
   server.listen(PORT, '127.0.0.1');
-  timer = setInterval(function () { if (!open && Date.now() - lastUse > IDLE_MS) quit(); }, 60000);
+  timer = setInterval(function () {
+    var idle = open ? 0 : Date.now() - lastUse;
+    if (cache && idle > FORGET_MS) cache.close(); // the app is gone: give the memory back
+    if (idle > IDLE_MS) quit();
+  }, 15000);
 }
 
 module.exports.onStart = start;

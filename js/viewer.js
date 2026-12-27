@@ -66,8 +66,29 @@ var Viewer = (function () {
     $('viewer-bar').style.width = (v.duration > 0 && isFinite(v.duration) ? Math.min(100, t / v.duration * 100) : 0) + '%';
   }
 
+  // How much is already loaded ahead (Tizen 5.5 only, see relay.js)
+  var aheadTimer = null;
+  function showAhead(s) {
+    var d = player ? player.duration : 0, sec = s && d > 0 && isFinite(d) ? s.ahead / s.size * d : 0;
+    $('viewer-ahead').textContent = sec ? 'Запас ' + fmt(sec) : '';
+    $('viewer-buffer').style.width = sec ? Math.min(100, (player.currentTime + sec) / d * 100) + '%' : 0;
+  }
+  function watchAhead() {
+    var my = gen;
+    clearTimeout(aheadTimer);
+    aheadTimer = setTimeout(function () {
+      Relay.status(player && player.duration).then(function (s) {
+        if (my !== gen) return;
+        showAhead(s);
+        watchAhead();
+      });
+    }, 1000);
+  }
+
   function reset() {
     gen++;
+    clearTimeout(aheadTimer);
+    showAhead(null);
     clearTimeout(seekTimer);
     seekTarget = null;
     closeMenu();
@@ -81,7 +102,7 @@ var Viewer = (function () {
     Progress.stop(player);
     asking = null;
     $('viewer-resume').classList.add('hidden');
-    if (player) { player.stop(); player = null; }
+    if (player) { player.stop(); player = null; Relay.release(); }
     document.body.classList.remove('avplay');
     $('viewer-video').removeAttribute('poster');
     $('viewer-image').removeAttribute('src');
@@ -329,6 +350,7 @@ var Viewer = (function () {
       if (my !== gen) return;
       p.load(Relay.url(Api.playUrl(item.source, item.path)));
       if (from) p.seek(from); // done before the first frame
+      watchAhead();
     });
     if (kind === 'video') findTracks(item); else Visualizer.start($('viewer-bars'), player, item);
   }

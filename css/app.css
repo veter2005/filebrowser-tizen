@@ -1,0 +1,12 @@
+* { box-sizing: border-box; }
+body { margin: 0; width: 1920px; height: 1080px; background: #111; color: #eee; font: 32px sans-serif; overflow: hidden; }
+header { display: flex; gap: 40px; padding: 30px 60px; background: #1c1c1c; }
+#path { color: #999; }
+.screen { padding: 40px 60px; }
+.hidden { display: none; }
+#screen-connect { display: flex; flex-direction: column; gap: 24px; width: 900px; }
+input, button { font: inherit; padding: 16px 24px; background: #222; color: #eee; border: 3px solid #333; border-radius: 8px; }
+#file-list { list-style: none; margin: 0; padding: 0; height: 900px; overflow: hidden; }
+#file-list li { padding: 14px 24px; border: 3px solid transparent; border-radius: 8px; }
+#file-list li.dir::before { content: "[папка] "; color: #8ab4f8; }
+.focused { border-color: #4a9eff !important; background: #1e3350 !important; }

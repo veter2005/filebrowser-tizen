@@ -17,6 +17,7 @@ var Viewer = (function () {
   var audio = [], audioIdx = null, audioPref = null, mkvAudio = [], audioChosen = false, started = false;
   var menuTab = '', menuIdx = 0; // menuTab: '' (closed) or one of TABS
   var TABS = ['audio', 'subs', 'list'];
+  var asking = null, fromStart = false; // question "continue or from the start": saved position, choice
   var imageExif = 1; // EXIF orientation the shown picture still needs
   var loader = null, seekTarget = null, seekTimer = null, osdTimer = null;
 
@@ -54,7 +55,7 @@ var Viewer = (function () {
     clearTimeout(osdTimer);
     $('viewer-osd').classList.remove('hidden');
     osdTimer = setTimeout(function () {
-      if (kind === 'image' || (kind === 'video' && !player.paused)) $('viewer-osd').classList.add('hidden');
+      if (kind === 'image' || (kind === 'video' && player && !player.paused)) $('viewer-osd').classList.add('hidden');
     }, OSD_MS);
   }
 
@@ -77,6 +78,9 @@ var Viewer = (function () {
     subStatus('');
     if (loader) { loader.onload = loader.onerror = null; loader.src = ''; loader = null; }
     Visualizer.stop();
+    Progress.stop(player);
+    asking = null;
+    $('viewer-resume').classList.add('hidden');
     if (player) { player.stop(); player = null; }
     document.body.classList.remove('avplay');
     $('viewer-video').removeAttribute('poster');
@@ -271,7 +275,46 @@ var Viewer = (function () {
     showOsd();
   }
 
-  function showMedia(item) {
+  // --- Continue from the last position ---
+
+  function ask(item, saved) {
+    asking = saved;
+    fromStart = false;
+    $('viewer-video').poster = Api.previewUrl(item.source, item.path, 'xlarge');
+    $('resume-continue').textContent = 'Продолжить с ' + fmt(saved.time);
+    $('viewer-time').textContent = fmt(saved.time) + ' / ' + fmt(saved.duration);
+    $('viewer-bar').style.width = saved.time / saved.duration * 100 + '%';
+    $('viewer-resume').classList.remove('hidden');
+    drawAsk();
+  }
+
+  function drawAsk() {
+    $('resume-continue').classList.toggle('focused', !fromStart);
+    $('resume-start').classList.toggle('focused', fromStart);
+  }
+
+  function askKey(code) {
+    switch (code) {
+      case Keys.LEFT: case Keys.UP: fromStart = false; drawAsk(); return true;
+      case Keys.RIGHT: case Keys.DOWN: fromStart = true; drawAsk(); return true;
+      case Keys.ENTER: case Keys.PLAY: case Keys.PLAY_PAUSE:
+        var item = list[pos], time = asking.time;
+        if (fromStart) { Progress.forget(item); time = 0; }
+        asking = null;
+        $('viewer-resume').classList.add('hidden');
+        $('viewer-video').removeAttribute('poster');
+        showMedia(item, time);
+        updateProgress();
+        showOsd();
+        return true;
+      case Keys.BACK: case Keys.ESC: case Keys.BACKSPACE: case Keys.STOP: close(); return true;
+      case Keys.PREV: step(-1); return true;
+      case Keys.NEXT: step(1); return true;
+    }
+    return false;
+  }
+
+  function showMedia(item, from) {
     message('Загрузка…');
     player = kind === 'video' && avplay || html5;
     if (player === avplay) {
@@ -280,7 +323,13 @@ var Viewer = (function () {
     } else if (kind === 'video') {
       $('viewer-video').poster = Api.previewUrl(item.source, item.path, 'xlarge');
     }
-    player.load(Api.playUrl(item.source, item.path));
+    if (kind === 'video') Progress.watch(item);
+    var my = gen, p = player;
+    Relay.start().then(function () {
+      if (my !== gen) return;
+      p.load(Relay.url(Api.playUrl(item.source, item.path)));
+      if (from) p.seek(from); // done before the first frame
+    });
     if (kind === 'video') findTracks(item); else Visualizer.start($('viewer-bars'), player, item);
   }
 
@@ -292,7 +341,10 @@ var Viewer = (function () {
     $('viewer-hint').textContent = HINTS[kind];
     if (kind === 'audio') Playlist.show($('viewer-tracks'), list, pos);
     $('viewer-count').textContent = (pos + 1) + ' / ' + list.length;
-    if (kind === 'image') showImage(item); else { showMedia(item); updateProgress(); }
+    var saved = kind === 'video' && Progress.get(item);
+    if (kind === 'image') showImage(item);
+    else if (saved) ask(item, saved);
+    else { showMedia(item); updateProgress(); }
     showOsd();
   }
 
@@ -331,13 +383,14 @@ var Viewer = (function () {
 
   var ON = {
     playing: function () { message(''); if ($('viewer-substatus').textContent === PAUSE_NOTE) subStatus(''); screenSaver(false); updateProgress(); showOsd(); },
-    pause: function () { screenSaver(true); updateProgress(); showOsd(); },
+    pause: function () { Progress.update(player, true); screenSaver(true); updateProgress(); showOsd(); },
     waiting: function () { message('Загрузка…'); },
     seeked: function () { message(''); },
-    time: updateProgress,
+    time: function () { updateProgress(); Progress.update(player); },
     started: function () { started = true; updateAudio(); },
     blocked: function () { message('Нажмите Enter для воспроизведения'); showOsd(); },
-    ended: function () { if (kind === 'video' || !step(1)) close(); },
+    ended: function () { Progress.finish(); if (kind === 'video' || !step(1)) close(); },
+    seekfailed: function () { Progress.keep(); subStatus('ТВ не смог перемотать это видео'); showOsd(); },
     audioerror: function () {
       audioIdx = player.currentAudio();
       subStatus('Не удалось включить эту звуковую дорожку');
@@ -357,7 +410,7 @@ var Viewer = (function () {
     try { if (webapis.avplay) avplay = AvPlayer(emit); } catch (e) {} // no webapis in a desktop browser
     // The Home button hides the app: do not keep playing in background.
     document.addEventListener('visibilitychange', function () {
-      if (player) { if (document.hidden) player.hide(); else player.show(); }
+      if (player) { if (document.hidden) player.hide(); else Relay.start().then(function () { if (player && !document.hidden) player.show(); }); }
     });
   }
 
@@ -375,6 +428,7 @@ var Viewer = (function () {
     // Returns true when the key was handled.
     key: function (code) {
       var media = kind !== 'image';
+      if (asking) return askKey(code);
       if (menuTab && menuKey(code)) return true;
       switch (code) {
         case Keys.BACK: case Keys.ESC: case Keys.BACKSPACE: case Keys.STOP: close(); return true;

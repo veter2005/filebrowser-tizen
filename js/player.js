@@ -1,7 +1,7 @@
 // Two media backends with one interface:
 //   Html5Player - <video>, used for audio files and in a desktop browser;
 //   AvPlayer    - Samsung AVPlay, used for video on the TV (MKV, track selection).
-// emit(name, arg): playing, pause, waiting, time, started, ended, error('network'|'format'), audioerror
+// emit(name, arg): playing, pause, waiting, time, started, ended, error('network'|'format'), audioerror, seekfailed
 function Html5Player(video, emit) {
   var active = false;
   function on(name, fn) { video.addEventListener(name, function () { if (active) fn(); }); }
@@ -94,14 +94,15 @@ function AvPlayer(emit) {
     seeking = true;
     nextSeek = null;
     time = target;
-    function done() {
+    function done(failed) {
       if (my !== gen) return;
       seeking = false;
+      if (failed) emit('seekfailed');
       emit('time');
       sync();
       settled();
     }
-    av.seekTo(Math.round(target * 1000), done, done);
+    av.seekTo(Math.round(target * 1000), function () { done(false); }, function () { done(true); });
   }
 
   // An audio track can be switched only while playing, so it waits for a time tick.

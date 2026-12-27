@@ -27,6 +27,18 @@ var Grid = (function () {
     return t;
   }
 
+  // Watched part of a video, updated after the player is closed.
+  function mark(i) {
+    var entry = entries[i], saved = Icons.of(entry).type === 'video' && Progress.get(entry);
+    var bar = tiles[i].el.querySelector('.watched');
+    if (bar) bar.parentNode.removeChild(bar);
+    if (!saved) return;
+    bar = el('div', 'watched');
+    bar.appendChild(el('div', ''));
+    bar.firstChild.style.width = saved.time / saved.duration * 100 + '%';
+    tiles[i].el.appendChild(bar);
+  }
+
   function drop(job) {
     job.img.onload = job.img.onerror = null;
     job.img.src = '';
@@ -139,12 +151,13 @@ var Grid = (function () {
         });
         box.appendChild(g);
       });
+      entries.forEach(function (e, i) { mark(i); });
       status(-1);
       Nav.setItems(tiles.map(function (t) { return t.el; }), Math.max(0, Math.min(focus || 0, tiles.length - 1)),
         { cols: COLS, groups: sections.map(function (s) { return s.items.length; }), onFocus: onFocus });
     },
     // Thumbnails must not compete with a video for bandwidth.
     pause: function () { paused = true; stop(); },
-    resume: function () { paused = false; refresh(); }
+    resume: function () { paused = false; entries.forEach(function (e, i) { mark(i); }); refresh(); }
   };
 })();

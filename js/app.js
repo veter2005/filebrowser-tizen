@@ -172,6 +172,7 @@
   window.onload = function () {
     registerKeys();
     Viewer.init();
+    Relay.start();
     var s = Storage.load();
     if (s.url) { $('server-url').value = s.url; $('api-token').value = s.token || ''; }
     show('connect');

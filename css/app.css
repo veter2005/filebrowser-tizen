@@ -30,6 +30,9 @@ input:focus { outline: none; border-color: #fff !important; } /* text is being e
 .preview .icon { display: block; padding-top: 26px; font-size: 140px; }
 .preview img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; }
 .preview .overlay { position: absolute; top: 8px; left: 8px; padding: 0; font-size: 40px; color: #fff; opacity: .8; text-shadow: 0 0 5px rgba(0, 0, 0, .8); }
+.tile { position: relative; }
+.watched { position: absolute; top: 194px; left: 50%; width: 192px; margin-left: -96px; height: 10px; background: rgba(0, 0, 0, .7); }
+.watched div { height: 100%; background: var(--primary); }
 .tile .name { margin: 10px 0 0; font-size: 26px; line-height: 34px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .primary-icon { color: var(--primary); } .blue-icon { color: #1d99f3; } .deep-blue-icon { color: #1d5fbf; } .lightblue-icon { color: lightskyblue; }
 .purple-icon { color: #9b59b6; } .plum-icon { color: plum; } .yellow-icon { color: #fdd34b; } .orange-icon { color: #ff8c00; }
@@ -77,6 +80,8 @@ body.avplay, .avplay #viewer { background: transparent; }
 #viewer-audionote { margin-top: 16px; color: #f6ae6b; }
 #viewer-audionote:empty { display: none; }
 #viewer-substatus { margin-left: auto; padding-left: 40px; flex-shrink: 0; color: #f6ae6b; }
+#viewer-resume { position: absolute; top: 440px; left: 0; width: 100%; text-align: center; }
+#viewer-resume button { min-width: 420px; margin: 0 16px; padding: 28px 40px; font-size: 38px; }
 #viewer-hint { display: none; margin-top: 16px; font-size: 26px; color: #bbb; }
 .kind-video #viewer-hint, .kind-image #viewer-hint, .kind-audio #viewer-hint { display: block; }
 #viewer-menu { position: absolute; top: 0; right: 0; width: 800px; height: 100%; padding: 50px 40px; background: rgba(20, 20, 20, .95); }
@@ -89,4 +94,4 @@ body.avplay, .avplay #viewer { background: transparent; }
 #toast { position: fixed; left: 60px; bottom: 60px; max-width: 1800px; padding: 24px 40px; background: #5c2b29; border-radius: 8px; }
 /* Must stay last: overrides display of the ids above. */
 .hidden, #screen-connect.hidden, #list-empty.hidden { display: none; }
-#viewer.hidden, #viewer-osd.hidden, #viewer-menu.hidden { display: none; }
+#viewer.hidden, #viewer-resume.hidden, #viewer-osd.hidden, #viewer-menu.hidden { display: none; }

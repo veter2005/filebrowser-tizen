@@ -1,13 +1,18 @@
 // Remote control / D-pad focus navigation (tasks 7, 10).
 var Keys = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 10009, ESC: 27, BACKSPACE: 8,
-  PLAY_PAUSE: 10252, PLAY: 415, PAUSE: 19, STOP: 413, REWIND: 412, FORWARD: 417, PREV: 10232, NEXT: 10233, CAPTION: 10221 };
+  PLAY_PAUSE: 10252, PLAY: 415, PAUSE: 19, STOP: 413, REWIND: 412, FORWARD: 417, PREV: 10232, NEXT: 10233, CAPTION: 10221,
+  IME_DONE: 65376, IME_CANCEL: 65385 }; // buttons of the on-screen keyboard
 var Nav = (function () {
   var items = [], idx = 0, grid = null;
   function render() {
     items.forEach(function (el, i) { el.classList.toggle('focused', i === idx); });
     if (!items[idx]) return;
     if (grid) return grid.onFocus(idx);
-    items[idx].focus && items[idx].focus();
+    // A focused text field opens the on-screen keyboard, so it is only highlighted here
+    // and gets the real focus on Enter (app.js).
+    var active = document.activeElement;
+    if (active && active !== items[idx]) active.blur();
+    if (items[idx].tagName !== 'INPUT') items[idx].focus();
     items[idx].scrollIntoView({ block: 'nearest' });
   }
 

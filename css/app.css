@@ -16,6 +16,7 @@ header { display: flex; align-items: center; height: 100px; padding: 0 60px; bac
 #screen-connect > * { margin: 0 0 24px; }
 input, button { font: inherit; padding: 16px 24px; background: var(--surface); color: var(--text); border: 3px solid var(--divider); border-radius: 14px; }
 .focused { border-color: var(--primary) !important; background: #1b3f5e !important; }
+input:focus { outline: none; border-color: #fff !important; } /* text is being entered */
 
 .icon { font-family: 'Material Symbols Core'; font-weight: 400; font-style: normal; line-height: 1; letter-spacing: normal; text-transform: none;
   white-space: nowrap; direction: ltr; font-feature-settings: 'liga'; }

@@ -110,7 +110,11 @@
   }
 
   function onEnter() {
-    if (state.screen === 'connect') { if (Nav.current().id === 'btn-connect') connect(); return; }
+    if (state.screen === 'connect') {
+      if (Nav.current().tagName === 'INPUT') Nav.current().focus(); // opens the keyboard
+      else connect();
+      return;
+    }
     var e = state.entries[Nav.index()];
     if (!e) return;
     if (e.isDir) {
@@ -142,6 +146,12 @@
   document.addEventListener('keydown', function (ev) {
     if (Viewer.isOpen()) { if (Viewer.key(ev.keyCode)) ev.preventDefault(); return; }
     var inInput = document.activeElement && document.activeElement.tagName === 'INPUT';
+    // Leaving a text field closes the keyboard; Back must not exit the app here.
+    if (inInput && !ev.repeat && [Keys.ENTER, Keys.IME_DONE, Keys.IME_CANCEL, Keys.BACK, Keys.ESC].indexOf(ev.keyCode) >= 0) {
+      document.activeElement.blur();
+      ev.preventDefault();
+      return;
+    }
     switch (ev.keyCode) {
       case Keys.UP: Nav.move(-1); ev.preventDefault(); break;
       case Keys.DOWN: Nav.move(1); ev.preventDefault(); break;
@@ -150,7 +160,7 @@
         break;
       // preventDefault: otherwise the focused button also gets a click and connects twice
       case Keys.ENTER: if (!inInput) { ev.preventDefault(); if (!ev.repeat) onEnter(); } break;
-      case Keys.BACK: case Keys.ESC: onBack(); ev.preventDefault(); break;
+      case Keys.BACK: case Keys.ESC: if (!ev.repeat) onBack(); ev.preventDefault(); break;
       case Keys.BACKSPACE: if (!inInput) onBack(); break;
     }
   });
@@ -162,5 +172,9 @@
     if (s.url) { $('server-url').value = s.url; $('api-token').value = s.token || ''; }
     show('connect');
     $('btn-connect').addEventListener('click', connect);
+    // A field can also be entered with a mouse or the pointer remote.
+    Array.prototype.forEach.call(document.querySelectorAll('#screen-connect .focusable'), function (el, i) {
+      el.addEventListener('focus', function () { if (state.screen === 'connect' && Nav.current() !== el) Nav.setIndex(i); });
+    });
   };
 })();

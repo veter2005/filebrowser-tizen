@@ -1,8 +1,8 @@
-// Media relay for TVs with Tizen 5.5. Their player cannot seek when both Content-Length and
+// Media relay: reads ahead, see Cache, and repairs headers. The Tizen 5.5 player cannot seek when both Content-Length and
 // Content-Range arrive in lower case, which is how Envoy (Cilium, Istio) sends them.
 // This service runs on the TV, listens on the loopback only and repeats the server's
-// answer with the usual capital letters. It also reads ahead, see Cache.
-// Old Node.js (4.4): ES5 only.
+// answer with the usual capital letters.
+// Node.js is 4.4 on Tizen 5.5: ES5 only.
 var http = require('http'), https = require('https'), url = require('url'), fs = require('fs'), path = require('path');
 var PORT = 28471, IDLE_MS = 10 * 60 * 1000, FORGET_MS = 90 * 1000;
 var server = null, key = null, open = 0, lastUse = Date.now(), timer = null;
@@ -200,7 +200,7 @@ function Cache(u) {
             if (off >= have) break;
             var n = Math.min(have - off, 65536, last - at + 1);
             // A copy: the block may be reused before the socket has sent it.
-            var piece = new Buffer(n);
+            var piece = Buffer.allocUnsafe ? Buffer.allocUnsafe(n) : new Buffer(n);
             b.copy(piece, 0, off, off + n);
             at += n;
             if (newest) position = at;
@@ -254,13 +254,14 @@ function Cache(u) {
 
 function handle(req, res) {
   var q = url.parse(req.url, true).query;
+  if (!key && q.init && /^[0-9a-f]{32}$/.test(q.k)) key = q.k;
   if (!key || q.k !== key) { res.writeHead(403); return res.end(); }
   lastUse = Date.now();
   if (!q.u) {
     if (q.close && cache) cache.close();
     if (q.d && cache) cache.duration = Number(q.d) || 0;
     res.writeHead(200, { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-    return res.end(JSON.stringify(cache ? cache.info() : {}));
+    return res.end(JSON.stringify(cache ? cache.info() : { node: process.version, free: freeMemory() }));
   }
   if (!/^https?:/.test(q.u)) { res.writeHead(400); return res.end(); }
   var done = false;
@@ -312,7 +313,7 @@ function start() {
 }
 
 module.exports.onStart = start;
-// Every start of the app brings a new key, so nothing else on the TV can use the relay.
+// The app's key keeps everything else on the TV out. Tizen 9+ passes no data at start, see init.
 module.exports.onRequest = function () {
   try {
     tizen.application.getCurrentApplication().getRequestedAppControl().appControl.data.forEach(function (d) {

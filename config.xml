@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets"
-        id="http://github.com/veter2005/filebrowser-tizen" version="0.7.0" viewmodes="maximized">
+        id="http://github.com/veter2005/filebrowser-tizen" version="0.8.0" viewmodes="maximized">
     <tizen:application id="FbQuantum0.FileBrowserQuantum" package="FbQuantum0" required_version="5.5"/>
     <name>FileBrowser Quantum</name>
     <description>Samsung TV client for FileBrowser Quantum</description>
@@ -16,7 +16,7 @@
     <tizen:service id="FbQuantum0.Relay" auto-restart="false" on-boot="false">
         <tizen:content src="service/relay.js"/>
         <tizen:name>FileBrowser Quantum media relay</tizen:name>
-        <tizen:description>Makes seeking work on Tizen 5.5</tizen:description>
+        <tizen:description>Reads video ahead and makes seeking work on Tizen 5.5</tizen:description>
         <tizen:category name="http://tizen.org/category/service"/>
     </tizen:service>
     <tizen:setting screen-orientation="landscape" context-menu="disable" background-support="disable" encryption="disable" install-location="auto" hwkey-event="enable"/>

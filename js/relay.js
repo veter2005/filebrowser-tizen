@@ -1,25 +1,52 @@
-// Client side of service/relay.js. Used only on Tizen 5.5; it also reads ahead. Elsewhere, and whenever
-// the service does not answer, media is opened directly.
+// Client side of service/relay.js: it reads ahead, and on Tizen 5.5 it also makes seeking work.
+// In a desktop browser, and whenever the service does not answer, media is opened directly.
 var Relay = (function () {
   var BASE = 'http://127.0.0.1:28471/', PING_MS = 60000;
-  var needed = typeof tizen !== 'undefined' && /Tizen 5\.5/.test(navigator.userAgent);
+  var needed = typeof tizen !== 'undefined';
   var key = '', ready = false, starting = null;
 
+  // init: a service that has just started takes the key of its first caller
   function ping() {
-    return fetch(BASE + '?k=' + key).then(function (r) { ready = r.ok; }, function () { ready = false; });
+    return fetch(BASE + '?init=1&k=' + key).then(function (r) { ready = r.ok; }, function () { ready = false; });
+  }
+
+  // Tizen 9+ reports success for launchAppControl but starts nothing; the Service class works there.
+  // The module cannot be written as an import in a plain script for Chromium 69, hence the module tag.
+  function startByModule(id, done) {
+    window.relayStarted = done;
+    var s = document.createElement('script');
+    s.type = 'module';
+    s.textContent = "import * as m from 'wrt:service'; window.relayService = new m.Service('" + id + "');" +
+      "window.relayService.start(); window.relayStarted();";
+    s.onerror = done;
+    document.head.appendChild(s);
   }
 
   function launch() {
     return new Promise(function (resolve) {
-      var id = tizen.application.getCurrentApplication().appInfo.packageId + '.Relay', tries = 0;
+      var id = tizen.application.getCurrentApplication().appInfo.packageId + '.Relay', tries = 0, checking = false;
       function check() {
         ping().then(function () { if (ready || ++tries > 20) resolve(); else setTimeout(check, 250); });
       }
+      function started() { if (!checking) { checking = true; check(); } }
       try {
+        if (Number((/Tizen (\d+)/.exec(navigator.userAgent) || [])[1]) >= 9) {
+          startByModule(id, started);
+          setTimeout(started, 2000);
+          return;
+        }
         tizen.application.launchAppControl(new tizen.ApplicationControl('http://tizen.org/appcontrol/operation/pick',
-          null, null, null, [new tizen.ApplicationControlData('relay-key', [key])]), id, check, function () { resolve(); });
+          null, null, null, [new tizen.ApplicationControlData('relay-key', [key])]), id, started, function () { resolve(); });
       } catch (e) { resolve(); }
     });
+  }
+
+  // Kept between runs: the service may outlive the app.
+  function loadKey() {
+    key = localStorage.getItem('fbq.relay') || '';
+    if (key) return;
+    key = Array.prototype.map.call(crypto.getRandomValues(new Uint8Array(16)), function (b) { return (b + 256).toString(16).slice(1); }).join('');
+    localStorage.setItem('fbq.relay', key);
   }
 
   return {
@@ -27,7 +54,7 @@ var Relay = (function () {
     start: function () {
       if (!needed) return Promise.resolve();
       if (!key) {
-        key = Array.prototype.map.call(crypto.getRandomValues(new Uint8Array(16)), function (b) { return (b + 256).toString(16).slice(1); }).join('');
+        loadKey();
         setInterval(function () { if (!document.hidden) ping(); }, PING_MS);
       }
       if (!starting) {

@@ -66,7 +66,7 @@ var Viewer = (function () {
     $('viewer-bar').style.width = (v.duration > 0 && isFinite(v.duration) ? Math.min(100, t / v.duration * 100) : 0) + '%';
   }
 
-  // How much is already loaded ahead (Tizen 5.5 only, see relay.js)
+  // How much is already loaded ahead (TV only, see relay.js)
   var aheadTimer = null;
   function showAhead(s) {
     var d = player ? player.duration : 0, sec = s && d > 0 && isFinite(d) ? s.ahead / s.size * d : 0;

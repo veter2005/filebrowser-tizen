@@ -30,7 +30,9 @@
 
 - `GET /api/media/stream?source=&file=&viewToken=` — стриминг (нужен view-token, поэтому с API-токеном недоступен). Клиент воспроизводит медиа через `/api/resources/download` без `inline`.
 - `GET /api/media/metadata?source=&path=&albumArt=` — `MediaMetadata` (title, artist, duration, codecs…).
-- `GET /api/media/subtitles?source=&path=&name=&embedded=`.
+- Список дорожек: `GET /api/resources?source=&path=&metadata=true` → `subtitles[]` (`name`, `language`, `title`, `codec`, `embedded`, `index`).
+- `GET /api/media/subtitles?source=&path=&name=&embedded=true` — встроенная дорожка в WebVTT. PGS (картинки) не поддерживаются. Внешние файлы отдаются как есть, клиент берёт их через `/api/resources/download`.
+- До v2.2.0 встроенные дорожки появляются только при `integrations.media.extractEmbeddedSubtitles: true` в конфиге сервера, с v2.2.0 — всегда. На тестовом инстансе v2.1.1-stable, настройка выключена.
 
 ## Поиск
 

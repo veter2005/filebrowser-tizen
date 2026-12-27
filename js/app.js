@@ -6,7 +6,7 @@
 
   function registerKeys() {
     ['MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaStop', 'MediaRewind', 'MediaFastForward',
-      'MediaTrackPrevious', 'MediaTrackNext'].forEach(function (k) {
+      'MediaTrackPrevious', 'MediaTrackNext', 'Caption'].forEach(function (k) {
       try { tizen.tvinputdevice.registerKey(k); } catch (e) {} // absent in browser / on some remotes
     });
   }
@@ -103,7 +103,8 @@
     var items = state.entries.filter(function (x) { return Viewer.kindOf(x) === kind; });
     loading++; // a folder still being loaded must not replace the list under the viewer
     $('toast').classList.add('hidden');
-    Viewer.open(items, items.indexOf(e), function (last) { Nav.setIndex(state.entries.indexOf(last)); });
+    var subs = state.entries.filter(function (x) { return !x.isDir && Subtitles.isFile(x.name); });
+    Viewer.open(items, items.indexOf(e), subs, function (last) { Nav.setIndex(state.entries.indexOf(last)); });
   }
 
   function onBack() {

@@ -1,10 +1,11 @@
 * { box-sizing: border-box; }
 body { margin: 0; width: 1920px; height: 1080px; background: #111; color: #eee; font: 32px sans-serif; overflow: hidden; }
-header { display: flex; gap: 40px; padding: 30px 60px; background: #1c1c1c; }
-#path { color: #999; }
+header { display: flex; padding: 30px 60px; background: #1c1c1c; }
+#path { color: #999; margin-left: 40px; }
 .screen { padding: 40px 60px; }
 .hidden { display: none; }
-#screen-connect { display: flex; flex-direction: column; gap: 24px; width: 900px; }
+#screen-connect { display: flex; flex-direction: column; width: 900px; }
+#screen-connect > * { margin: 0 0 24px; }
 input, button { font: inherit; padding: 16px 24px; background: #222; color: #eee; border: 3px solid #333; border-radius: 8px; }
 #file-list { list-style: none; margin: 0; padding: 0; height: 900px; overflow: hidden; }
 #file-list li { padding: 14px 24px; border: 3px solid transparent; border-radius: 8px; }
@@ -32,7 +33,18 @@ input, button { font: inherit; padding: 16px 24px; background: #222; color: #eee
 #viewer-bar { width: 0; height: 100%; background: #4a9eff; }
 #viewer-time { margin-left: 40px; white-space: pre; }
 .kind-audio #viewer-osd { bottom: 380px; background: none; }
+#viewer-subs { position: absolute; left: 160px; bottom: 70px; width: 1600px; text-align: center; white-space: pre-line; font-size: 52px; line-height: 1.25; color: #fff; text-shadow: 0 0 6px #000, 3px 3px 3px #000, -2px -2px 3px #000; }
+/* Keep subtitles above the control panel */
+#viewer-osd:not(.hidden) ~ #viewer-subs { bottom: 260px; }
+#viewer-substatus { margin-left: auto; padding-left: 40px; flex-shrink: 0; color: #f6ae6b; }
+#viewer-hint { display: none; margin-top: 16px; font-size: 26px; color: #bbb; }
+.kind-video #viewer-hint { display: block; }
+#viewer-menu { position: absolute; top: 0; right: 0; width: 800px; height: 100%; padding: 50px 40px; background: rgba(20, 20, 20, .95); }
+#viewer-menu h2 { margin: 0 0 30px; }
+#viewer-menu ul { list-style: none; margin: 0; padding: 0; max-height: 820px; overflow: hidden; }
+#viewer-menu li { padding: 14px 24px; border: 3px solid transparent; border-radius: 8px; word-wrap: break-word; }
+#viewer-menu-empty { color: #999; }
 #toast { position: fixed; left: 60px; bottom: 60px; max-width: 1800px; padding: 24px 40px; background: #5c2b29; border-radius: 8px; }
 /* Must stay last: overrides display of the ids above. */
 .hidden, #screen-connect.hidden { display: none; }
-#viewer.hidden, #viewer-osd.hidden { display: none; }
+#viewer.hidden, #viewer-osd.hidden, #viewer-menu.hidden { display: none; }

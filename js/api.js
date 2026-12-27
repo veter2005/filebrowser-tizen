@@ -26,6 +26,7 @@ var Api = (function () {
           err.status = r.status;
           throw err;
         }
+        if (opts.binary) return r.arrayBuffer();
         var ct = r.headers.get('content-type') || '';
         return ct.indexOf('json') >= 0 ? r.json() : r.text();
       });
@@ -72,6 +73,23 @@ var Api = (function () {
     SEARCH_MIN: 3,
     search: function (query, source, path, limit) {
       return req('/api/tools/search' + qs({ query: query, scope: source + ':' + (path || '/'), limit: limit }));
+    },
+
+    // Tracks inside the container: [{name, language, title, codec, embedded, index}]
+    embeddedSubtitles: function (source, path) {
+      return req('/api/resources' + qs({ source: source, path: path, metadata: 'true' })).then(function (f) {
+        return (f.subtitles || []).filter(function (s) { return s.embedded; });
+      });
+    },
+
+    // Embedded track converted to WebVTT by the server -> ArrayBuffer
+    embeddedSubtitle: function (source, path, name) {
+      return req('/api/media/subtitles' + qs({ source: source, path: path, name: name, embedded: 'true' }), { binary: true });
+    },
+
+    // Raw file bytes -> ArrayBuffer
+    file: function (source, path) {
+      return req('/api/resources/download' + qs({ source: source, file: path }), { binary: true });
     },
 
     // Audio/video. Must NOT set inline=true: the server answers 403 for media.

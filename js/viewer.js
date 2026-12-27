@@ -10,6 +10,7 @@ var Viewer = (function () {
   var $ = function (id) { return document.getElementById(id); };
   var list = [], pos = 0, kind = '', onClose = null;
   var gen = 0; // bumped on every open/close so that late events are ignored
+  var subFiles = [], tracks = [], track = null, subsOff = false, menuIdx = -1; // menuIdx < 0: menu closed
   var loader = null, seekTarget = null, seekTimer = null, osdTimer = null;
 
   // Extension first: the server may report a generic type for some containers.
@@ -62,12 +63,104 @@ var Viewer = (function () {
     gen++;
     clearTimeout(seekTimer);
     seekTarget = null;
+    closeMenu();
+    tracks = []; track = null;
+    Subtitles.stop($('viewer-subs'));
+    subStatus('');
     if (loader) { loader.onload = loader.onerror = null; loader.src = ''; loader = null; }
     var v = $('viewer-video');
     if (v.hasAttribute('src')) { v.pause(); v.removeAttribute('src'); v.load(); }
     v.removeAttribute('poster');
     $('viewer-image').removeAttribute('src');
     message('');
+  }
+
+  // --- Subtitles ---
+
+  function isRussian(t) { return /^(ru|rus)$/i.test(t.lang || ''); }
+
+  // Tracks: files next to the video (matching name first), then embedded ones.
+  function findTracks(item) {
+    var my = gen;
+    tracks = subFiles.map(function (f) {
+      var lang = /\.([a-z]{2,3})\.[^.]+$/i.exec(f.name);
+      return { label: f.name, lang: lang && lang[1], auto: Subtitles.matches(item.name, f.name) || list.length === 1,
+        load: function () { return Api.file(f.source, f.path); } };
+    }).sort(function (a, b) { return b.auto - a.auto; });
+    autoSelect();
+    Api.embeddedSubtitles(item.source, item.path).then(function (found) {
+      if (my !== gen) return;
+      found.forEach(function (s) {
+        var label = [s.language, s.title || s.name].filter(Boolean).join(' · ');
+        tracks.push({ label: label + ' (в файле)', lang: s.language, auto: true,
+          load: function () { return Api.embeddedSubtitle(item.source, item.path, s.name); } });
+      });
+      if (!track) autoSelect();
+      if (menuIdx >= 0) drawMenu();
+    }).catch(function () {}); // the video plays without embedded tracks
+  }
+
+  function autoSelect() {
+    if (subsOff) return;
+    var fit = tracks.filter(function (t) { return t.auto; });
+    var best = fit.filter(isRussian)[0] || fit[0];
+    if (best) selectTrack(best);
+  }
+
+  function selectTrack(t) {
+    var my = gen, box = $('viewer-subs');
+    track = t;
+    Subtitles.stop(box);
+    subStatus('');
+    if (!t) return;
+    subStatus('Загрузка субтитров…');
+    t.load().then(function (buf) {
+      if (my !== gen || track !== t) return;
+      var cues = Subtitles.parse(Subtitles.decode(buf));
+      if (!cues.length) throw new Error('empty');
+      subStatus('');
+      Subtitles.start(cues, $('viewer-video'), box);
+    }).catch(function () {
+      if (my !== gen || track !== t) return;
+      track = null;
+      subStatus('Не удалось загрузить субтитры');
+      showOsd();
+      if (menuIdx >= 0) drawMenu();
+    });
+  }
+
+  function subStatus(text) { $('viewer-substatus').textContent = text; }
+
+  function drawMenu() {
+    var ul = $('viewer-menu-list');
+    ul.innerHTML = '';
+    [{ label: 'Выключены' }].concat(tracks).forEach(function (t, i) {
+      var li = document.createElement('li');
+      li.textContent = ((i ? t === track : !track) ? '\u2713 ' : '') + t.label;
+      if (i === menuIdx) li.className = 'focused';
+      ul.appendChild(li);
+    });
+    $('viewer-menu-empty').classList.toggle('hidden', tracks.length > 0);
+    $('viewer-menu').classList.remove('hidden');
+    ul.children[menuIdx].scrollIntoView({ block: 'nearest' });
+  }
+
+  function openMenu() { menuIdx = track ? tracks.indexOf(track) + 1 : 0; drawMenu(); }
+  function closeMenu() { menuIdx = -1; $('viewer-menu').classList.add('hidden'); }
+
+  function menuKey(code) {
+    switch (code) {
+      case Keys.UP: menuIdx = Math.max(0, menuIdx - 1); drawMenu(); return true;
+      case Keys.DOWN: menuIdx = Math.min(tracks.length, menuIdx + 1); drawMenu(); return true;
+      case Keys.ENTER:
+        subsOff = menuIdx === 0; // remembered for the next videos
+        selectTrack(menuIdx ? tracks[menuIdx - 1] : null);
+        closeMenu();
+        return true;
+      case Keys.BACK: case Keys.ESC: case Keys.BACKSPACE: case Keys.CAPTION: closeMenu(); return true;
+      case Keys.LEFT: case Keys.RIGHT: return true;
+    }
+    return false;
   }
 
   function showImage(item) {
@@ -111,6 +204,7 @@ var Viewer = (function () {
     if (kind === 'video') v.poster = Api.previewUrl(item.source, item.path, 'xlarge');
     v.src = Api.playUrl(item.source, item.path);
     play();
+    if (kind === 'video') findTracks(item);
   }
 
   function render() {
@@ -184,22 +278,26 @@ var Viewer = (function () {
     kindOf: kindOf,
     init: bind,
     isOpen: function () { return !!kind; },
-    // items: [{name, path, source, type}], all of the same kind
-    open: function (items, start, closed) {
-      list = items; pos = start; onClose = closed;
+    // items: [{name, path, source, type}], all of the same kind;
+    // subs: subtitle files of the same folder
+    open: function (items, start, subs, closed) {
+      list = items; subFiles = subs; pos = start; onClose = closed;
       kind = kindOf(items[start]);
       render();
     },
     // Returns true when the key was handled.
     key: function (code) {
       var media = kind !== 'image';
+      if (menuIdx >= 0 && menuKey(code)) return true;
       switch (code) {
         case Keys.BACK: case Keys.ESC: case Keys.BACKSPACE: case Keys.STOP: close(); return true;
         case Keys.LEFT: if (media) seek(-SEEK_STEP); else step(-1); return true;
         case Keys.RIGHT: if (media) seek(SEEK_STEP); else step(1); return true;
         case Keys.REWIND: if (media) seek(-SEEK_STEP); return true;
         case Keys.FORWARD: if (media) seek(SEEK_STEP); return true;
-        case Keys.UP: case Keys.PREV: step(-1); return true;
+        case Keys.CAPTION: if (kind === 'video') openMenu(); return true;
+        case Keys.UP: if (kind === 'video') openMenu(); else step(-1); return true;
+        case Keys.PREV: step(-1); return true;
         case Keys.DOWN: case Keys.NEXT: step(1); return true;
         case Keys.ENTER: case Keys.PLAY_PAUSE: if (media) toggle(); else showOsd(); return true;
         case Keys.PLAY: if (media) play(); return true;

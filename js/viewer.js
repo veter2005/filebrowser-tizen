@@ -15,6 +15,7 @@ var Viewer = (function () {
   var subFiles = [], tracks = [], track = null, subsOff = false; // subtitles
   var audio = [], audioIdx = null, audioPref = null, mkvAudio = [], audioChosen = false, started = false;
   var menuTab = '', menuIdx = 0; // menuTab: '' (closed), 'audio', 'subs'
+  var imageExif = 1; // EXIF orientation the shown picture still needs
   var loader = null, seekTarget = null, seekTimer = null, osdTimer = null;
 
   // Extension first: the server may report a generic type for some containers.
@@ -231,28 +232,38 @@ var Viewer = (function () {
     var my = gen, native = NATIVE_IMAGE_EXT.test(item.name), full = false;
     message('Загрузка…');
 
-    function set(src, isFull) {
+    function set(src, isFull, exif) {
       if (my !== gen || (full && !isFull)) return;
       full = full || isFull;
+      imageExif = exif;
+      Orientation.apply($('viewer-image'), exif, Orientation.get(item));
       $('viewer-image').src = src;
       message('');
     }
 
+    // Previews come from the server already upright, the original file may not.
     // Quick preview (max 1024 px) first, the full picture replaces it when loaded.
     if (native) {
       var quick = new Image(), quickUrl = Api.previewUrl(item.source, item.path, 'xlarge');
-      quick.onload = function () { set(quickUrl, false); };
+      quick.onload = function () { set(quickUrl, false, 1); };
       quick.src = quickUrl;
     }
     // HEIC and RAW are converted by the server ("original" preview).
     var url = native ? Api.downloadUrl(item.source, item.path, true)
                      : Api.previewUrl(item.source, item.path, 'original');
     loader = new Image();
-    loader.onload = function () { set(url, true); };
+    var exif = native ? Orientation.pending(item, $('viewer-image')) : Promise.resolve(1);
+    loader.onload = function () { exif.then(function (o) { set(url, true, o); }); };
     loader.onerror = function () {
       if (my === gen && !$('viewer-image').hasAttribute('src')) message('Не удалось открыть изображение');
     };
     loader.src = url;
+  }
+
+  function rotate(d) {
+    var angle = Orientation.turn(list[pos], d);
+    Orientation.apply($('viewer-image'), imageExif, angle);
+    showOsd();
   }
 
   function showMedia(item) {
@@ -273,6 +284,7 @@ var Viewer = (function () {
     var item = list[pos];
     $('viewer').className = 'kind-' + kind;
     $('viewer-title').textContent = item.name;
+    $('viewer-hint').textContent = kind === 'image' ? 'Вверх / вниз: поворот' : 'Вверх: звук и субтитры';
     $('viewer-count').textContent = (pos + 1) + ' / ' + list.length;
     if (kind === 'image') showImage(item); else { showMedia(item); updateProgress(); }
     showOsd();
@@ -363,9 +375,10 @@ var Viewer = (function () {
         case Keys.REWIND: if (media) seek(-SEEK_STEP); return true;
         case Keys.FORWARD: if (media) seek(SEEK_STEP); return true;
         case Keys.CAPTION: if (kind === 'video') openMenu('subs'); return true;
-        case Keys.UP: if (kind === 'video') openMenu(audio.length > 1 ? 'audio' : 'subs'); else step(-1); return true;
+        case Keys.UP: if (kind === 'video') openMenu(audio.length > 1 ? 'audio' : 'subs'); else if (media) step(-1); else rotate(90); return true;
         case Keys.PREV: step(-1); return true;
-        case Keys.DOWN: case Keys.NEXT: step(1); return true;
+        case Keys.DOWN: if (media) step(1); else rotate(-90); return true;
+        case Keys.NEXT: step(1); return true;
         case Keys.ENTER: case Keys.PLAY_PAUSE: if (media) toggle(); else showOsd(); return true;
         case Keys.PLAY: if (media) player.play(); return true;
         case Keys.PAUSE: if (media) player.pause(); return true;

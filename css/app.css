@@ -22,6 +22,12 @@ input, button { font: inherit; padding: 16px 24px; background: #222; color: #eee
 #viewer { position: fixed; top: 0; left: 0; width: 1920px; height: 1080px; background: #000; }
 #viewer-image, #viewer-video { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; display: none; }
 .kind-image #viewer-image[src], .kind-video #viewer-video { display: block; }
+/* AVPlay draws the video under the page, so everything above it must be transparent */
+#viewer-avplay { position: absolute; top: 0; left: 0; width: 1920px; height: 1080px; display: none; }
+.avplay #viewer-avplay { display: block; }
+.avplay #viewer-video { display: none !important; }
+body.avplay, .avplay #viewer { background: transparent; }
+.avplay #header, .avplay main { visibility: hidden; }
 #viewer-message { position: absolute; top: 490px; left: 260px; width: 1400px; text-align: center; font-size: 40px; padding: 24px 40px; background: rgba(0, 0, 0, .75); border-radius: 8px; }
 #viewer-osd { position: absolute; left: 0; bottom: 0; width: 100%; padding: 40px 60px 50px; background: rgba(0, 0, 0, .7); }
 #viewer-info { display: flex; justify-content: space-between; }
@@ -40,7 +46,9 @@ input, button { font: inherit; padding: 16px 24px; background: #222; color: #eee
 #viewer-hint { display: none; margin-top: 16px; font-size: 26px; color: #bbb; }
 .kind-video #viewer-hint { display: block; }
 #viewer-menu { position: absolute; top: 0; right: 0; width: 800px; height: 100%; padding: 50px 40px; background: rgba(20, 20, 20, .95); }
-#viewer-menu h2 { margin: 0 0 30px; }
+#viewer-menu h2 { margin: 0 0 30px; font-size: 40px; }
+#viewer-menu h2 span { margin-right: 50px; padding-bottom: 8px; color: #888; border-bottom: 4px solid transparent; }
+#viewer-menu h2 span.active { color: #fff; border-color: #4a9eff; }
 #viewer-menu ul { list-style: none; margin: 0; padding: 0; max-height: 820px; overflow: hidden; }
 #viewer-menu li { padding: 14px 24px; border: 3px solid transparent; border-radius: 8px; word-wrap: break-word; }
 #viewer-menu-empty { color: #999; }

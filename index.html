@@ -25,18 +25,19 @@
   </main>
   <div id="viewer" class="hidden">
     <img id="viewer-image" alt="">
+    <object id="viewer-avplay" type="application/avplayer"></object>
     <video id="viewer-video"></video>
     <div id="viewer-message" class="hidden"></div>
     <div id="viewer-osd">
       <div id="viewer-info"><span id="viewer-title"></span><span id="viewer-substatus"></span><span id="viewer-count"></span></div>
       <div id="viewer-progress"><div id="viewer-track"><div id="viewer-bar"></div></div><span id="viewer-time"></span></div>
-      <div id="viewer-hint">Вверх: субтитры</div>
+      <div id="viewer-hint">Вверх: звук и субтитры</div>
     </div>
     <div id="viewer-subs" class="hidden"></div>
     <div id="viewer-menu" class="hidden">
-      <h2>Субтитры</h2>
+      <h2><span id="menu-tab-audio">Звук</span><span id="menu-tab-subs">Субтитры</span></h2>
       <ul id="viewer-menu-list"></ul>
-      <p id="viewer-menu-empty">Субтитры не найдены</p>
+      <p id="viewer-menu-empty"></p>
     </div>
   </div>
   <div id="toast" class="hidden"></div>
@@ -46,6 +47,9 @@
   <script src="js/api.js"></script>
   <script src="js/nav.js"></script>
   <script src="js/subtitles.js"></script>
+  <script src="js/mkv.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/player.js"></script>
   <script src="js/viewer.js"></script>
   <script src="js/app.js"></script>
 </body>

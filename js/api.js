@@ -92,6 +92,18 @@ var Api = (function () {
       return req('/api/resources/download' + qs({ source: source, file: path }), { binary: true });
     },
 
+    // First bytes of a file -> ArrayBuffer. Aborts if the server ignores Range:
+    // otherwise the whole movie would be downloaded into memory.
+    head: function (source, path, bytes) {
+      var ctl = new AbortController();
+      return fetch(base + '/api/resources/download' + qs({ source: source, file: path }), {
+        headers: { Authorization: 'Bearer ' + token, Range: 'bytes=0-' + (bytes - 1) }, signal: ctl.signal
+      }).then(function (r) {
+        if (r.status !== 206) { ctl.abort(); throw new Error('HTTP ' + r.status); }
+        return r.arrayBuffer();
+      });
+    },
+
     // Audio/video. Must NOT set inline=true: the server answers 403 for media.
     // /api/media/stream needs a view token, which API tokens cannot obtain,
     // so plain download (supports Range, i.e. seeking) is used for both auth types.

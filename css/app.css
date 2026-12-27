@@ -60,9 +60,17 @@ body.avplay, .avplay #viewer { background: transparent; }
 #viewer-track { flex: 1; height: 10px; background: #444; border-radius: 5px; overflow: hidden; }
 #viewer-bar { width: 0; height: 100%; background: #4a9eff; }
 #viewer-time { margin-left: 40px; white-space: pre; }
-.kind-audio #viewer-osd { bottom: 90px; background: none; }
-#viewer-bars { position: absolute; top: 150px; left: 160px; display: none; }
-.kind-audio #viewer-bars { display: block; }
+.kind-audio #viewer-osd { bottom: 90px; width: 1280px; background: none; }
+.kind-audio #viewer-message { left: 60px; width: 1160px; }
+#viewer-bars { position: absolute; top: 110px; left: 60px; display: none; }
+.kind-audio #viewer-bars, .kind-audio #viewer-playlist { display: block; }
+#viewer-playlist { position: absolute; top: 0; right: 0; width: 640px; height: 100%; padding: 50px 30px; display: none; background: var(--surface); }
+#viewer-playlist h2 { height: 50px; margin: 0 0 24px 24px; font-size: 36px; font-weight: 500; }
+#viewer-tracks { list-style: none; height: 906px; margin: 0; padding: 0; overflow: hidden; }
+#viewer-tracks li { padding: 12px 24px; font-size: 30px; line-height: 38px; border: 3px solid transparent; border-radius: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#viewer-tracks li.focused { white-space: normal; word-wrap: break-word; }
+#viewer-tracks li.playing { color: #6cb8f7; }
+#viewer-tracks li.playing::before { content: 'equalizer'; margin-right: 12px; font-family: 'Material Symbols Core'; font-feature-settings: 'liga'; vertical-align: -4px; }
 #viewer-subs { position: absolute; left: 160px; bottom: 70px; width: 1600px; text-align: center; white-space: pre-line; font-size: 52px; line-height: 1.25; color: #fff; text-shadow: 0 0 6px #000, 3px 3px 3px #000, -2px -2px 3px #000; }
 /* Keep subtitles above the control panel */
 #viewer-osd:not(.hidden) ~ #viewer-subs { bottom: 260px; }
@@ -70,7 +78,7 @@ body.avplay, .avplay #viewer { background: transparent; }
 #viewer-audionote:empty { display: none; }
 #viewer-substatus { margin-left: auto; padding-left: 40px; flex-shrink: 0; color: #f6ae6b; }
 #viewer-hint { display: none; margin-top: 16px; font-size: 26px; color: #bbb; }
-.kind-video #viewer-hint, .kind-image #viewer-hint { display: block; }
+.kind-video #viewer-hint, .kind-image #viewer-hint, .kind-audio #viewer-hint { display: block; }
 #viewer-menu { position: absolute; top: 0; right: 0; width: 800px; height: 100%; padding: 50px 40px; background: rgba(20, 20, 20, .95); }
 #viewer-menu h2 { margin: 0 0 30px; font-size: 40px; }
 #viewer-menu h2 span { margin-right: 50px; padding-bottom: 8px; color: #888; border-bottom: 4px solid transparent; }

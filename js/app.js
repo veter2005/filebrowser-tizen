@@ -144,7 +144,11 @@
   }
 
   document.addEventListener('keydown', function (ev) {
-    if (Viewer.isOpen()) { if (Viewer.key(ev.keyCode)) ev.preventDefault(); return; }
+    if (Viewer.isOpen()) {
+      // a held Enter would start a track and pause it at once
+      if ((ev.repeat && ev.keyCode === Keys.ENTER) || Viewer.key(ev.keyCode)) ev.preventDefault();
+      return;
+    }
     var inInput = document.activeElement && document.activeElement.tagName === 'INPUT';
     // Leaving a text field closes the keyboard; Back must not exit the app here.
     if (inInput && !ev.repeat && [Keys.ENTER, Keys.IME_DONE, Keys.IME_CANCEL, Keys.BACK, Keys.ESC].indexOf(ev.keyCode) >= 0) {

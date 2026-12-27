@@ -6,6 +6,7 @@ var Viewer = (function () {
   var VIDEO_EXT = /\.(mp4|m4v|mkv|webm|mov|avi|ts|m2ts|mts|mpe?g|wmv|flv|3gp)$/i;
   var AUDIO_EXT = /\.(mp3|m4a|aac|flac|ogg|oga|opus|wav|wma)$/i;
   var SEEK_STEP = 10, SEEK_DELAY = 350, OSD_MS = 4000, HEAD_BYTES = 1048576;
+  var HINTS = { image: 'Вверх / вниз: поворот', video: 'Вверх: звук, субтитры, список', audio: 'Вверх / вниз: выбор трека, Enter: включить' };
   var PAUSE_NOTE = 'Звук сменится после паузы';
 
   var $ = function (id) { return document.getElementById(id); };
@@ -14,7 +15,8 @@ var Viewer = (function () {
   var html5 = null, avplay = null, player = null; // player: backend of the current file
   var subFiles = [], tracks = [], track = null, subsOff = false; // subtitles
   var audio = [], audioIdx = null, audioPref = null, mkvAudio = [], audioChosen = false, started = false;
-  var menuTab = '', menuIdx = 0; // menuTab: '' (closed), 'audio', 'subs'
+  var menuTab = '', menuIdx = 0; // menuTab: '' (closed) or one of TABS
+  var TABS = ['audio', 'subs', 'list'];
   var imageExif = 1; // EXIF orientation the shown picture still needs
   var loader = null, seekTarget = null, seekTimer = null, osdTimer = null;
 
@@ -175,6 +177,9 @@ var Viewer = (function () {
   // --- Menu: audio and subtitles ---
 
   function menuItems() {
+    if (menuTab === 'list') return list.map(function (item, i) {
+      return { label: item.name, on: i === pos, pick: function () { if (i !== pos) jump(i); } };
+    });
     if (menuTab === 'audio') return audio.map(function (t, i) {
       return { label: AudioTracks.label(t, i), on: audio.length === 1 || t.index === audioIdx,
         pick: function () { audioChosen = true; audioPref = t; audioNote(''); selectAudio(t); if (player.paused) subStatus(PAUSE_NOTE); } };
@@ -195,9 +200,8 @@ var Viewer = (function () {
       if (i === menuIdx) li.className = 'focused';
       ul.appendChild(li);
     });
-    $('menu-tab-audio').classList.toggle('active', menuTab === 'audio');
-    $('menu-tab-subs').classList.toggle('active', menuTab === 'subs');
-    var empty = menuTab === 'subs' ? (tracks.length ? '' : 'Субтитры не найдены')
+    TABS.forEach(function (t) { $('menu-tab-' + t).classList.toggle('active', menuTab === t); });
+    var empty = menuTab === 'list' ? '' : menuTab === 'subs' ? (tracks.length ? '' : 'Субтитры не найдены')
       : audio.length ? '' : AudioTracks.silent(mkvAudio) || (started && player === avplay) && 'Звуковых дорожек нет' || (player === avplay ? 'Список дорожек появится после начала воспроизведения'
         : 'Выбор звуковой дорожки работает только на телевизоре');
     $('viewer-menu-empty').textContent = empty;
@@ -217,8 +221,8 @@ var Viewer = (function () {
     switch (code) {
       case Keys.UP: menuIdx--; drawMenu(); return true;
       case Keys.DOWN: menuIdx++; drawMenu(); return true;
-      case Keys.LEFT: openMenu('audio'); return true;
-      case Keys.RIGHT: openMenu('subs'); return true;
+      case Keys.LEFT: openMenu(TABS[Math.max(0, TABS.indexOf(menuTab) - 1)]); return true;
+      case Keys.RIGHT: openMenu(TABS[Math.min(TABS.length - 1, TABS.indexOf(menuTab) + 1)]); return true;
       case Keys.ENTER:
         item = menuItems()[menuIdx];
         closeMenu();
@@ -285,7 +289,8 @@ var Viewer = (function () {
     var item = list[pos];
     $('viewer').className = 'kind-' + kind;
     $('viewer-title').textContent = item.name;
-    $('viewer-hint').textContent = kind === 'image' ? 'Вверх / вниз: поворот' : 'Вверх: звук и субтитры';
+    $('viewer-hint').textContent = HINTS[kind];
+    if (kind === 'audio') Playlist.show($('viewer-tracks'), list, pos);
     $('viewer-count').textContent = (pos + 1) + ' / ' + list.length;
     if (kind === 'image') showImage(item); else { showMedia(item); updateProgress(); }
     showOsd();
@@ -293,10 +298,11 @@ var Viewer = (function () {
 
   function step(d) {
     if (pos + d < 0 || pos + d >= list.length) { showOsd(); return false; }
-    pos += d;
-    render();
+    jump(pos + d);
     return true;
   }
+
+  function jump(i) { pos = i; render(); }
 
   function toggle() { if (player.paused) player.play(); else player.pause(); }
 
@@ -315,6 +321,7 @@ var Viewer = (function () {
   function close() {
     var item = list[pos], cb = onClose;
     reset();
+    Playlist.hide();
     clearTimeout(osdTimer);
     $('viewer').className = 'hidden';
     screenSaver(true);
@@ -376,11 +383,15 @@ var Viewer = (function () {
         case Keys.REWIND: if (media) seek(-SEEK_STEP); return true;
         case Keys.FORWARD: if (media) seek(SEEK_STEP); return true;
         case Keys.CAPTION: if (kind === 'video') openMenu('subs'); return true;
-        case Keys.UP: if (kind === 'video') openMenu(audio.length > 1 ? 'audio' : 'subs'); else if (media) step(-1); else rotate(90); return true;
+        case Keys.UP: if (kind === 'video') openMenu(audio.length > 1 ? 'audio' : 'subs'); else if (media) Playlist.move(-1); else rotate(90); return true;
         case Keys.PREV: step(-1); return true;
-        case Keys.DOWN: if (media) step(1); else rotate(-90); return true;
+        case Keys.DOWN: if (kind === 'video') step(1); else if (media) Playlist.move(1); else rotate(-90); return true;
         case Keys.NEXT: step(1); return true;
-        case Keys.ENTER: case Keys.PLAY_PAUSE: if (media) toggle(); else showOsd(); return true;
+        case Keys.ENTER:
+          var chosen = kind === 'audio' ? Playlist.choose() : -1;
+          if (chosen >= 0) jump(chosen); else if (media) toggle(); else showOsd();
+          return true;
+        case Keys.PLAY_PAUSE: if (media) toggle(); else showOsd(); return true;
         case Keys.PLAY: if (media) player.play(); return true;
         case Keys.PAUSE: if (media) player.pause(); return true;
       }

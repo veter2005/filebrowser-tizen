@@ -74,6 +74,7 @@ var Viewer = (function () {
     Subtitles.stop($('viewer-subs'));
     subStatus('');
     if (loader) { loader.onload = loader.onerror = null; loader.src = ''; loader = null; }
+    Visualizer.stop();
     if (player) { player.stop(); player = null; }
     document.body.classList.remove('avplay');
     $('viewer-video').removeAttribute('poster');
@@ -276,7 +277,7 @@ var Viewer = (function () {
       $('viewer-video').poster = Api.previewUrl(item.source, item.path, 'xlarge');
     }
     player.load(Api.playUrl(item.source, item.path));
-    if (kind === 'video') findTracks(item);
+    if (kind === 'video') findTracks(item); else Visualizer.start($('viewer-bars'), player, item);
   }
 
   function render() {

@@ -19,7 +19,7 @@ var Api = (function () {
     opts = opts || {};
     var headers = opts.headers || {};
     if (token && !opts.noAuth) headers['Authorization'] = 'Bearer ' + token;
-    return fetch(base + path, { method: opts.method || 'GET', headers: headers })
+    return fetch(base + path, { method: opts.method || 'GET', headers: headers, signal: opts.signal })
       .then(function (r) {
         if (!r.ok) {
           var err = new Error('HTTP ' + r.status + ' ' + path);
@@ -93,8 +93,8 @@ var Api = (function () {
     },
 
     // Raw file bytes -> ArrayBuffer
-    file: function (source, path) {
-      return req('/api/resources/download' + qs({ source: source, file: path }), { binary: true });
+    file: function (source, path, signal) {
+      return req('/api/resources/download' + qs({ source: source, file: path }), { binary: true, signal: signal });
     },
 
     // First bytes of a file -> ArrayBuffer. Aborts if the server ignores Range:

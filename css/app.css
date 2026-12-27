@@ -60,7 +60,9 @@ body.avplay, .avplay #viewer { background: transparent; }
 #viewer-track { flex: 1; height: 10px; background: #444; border-radius: 5px; overflow: hidden; }
 #viewer-bar { width: 0; height: 100%; background: #4a9eff; }
 #viewer-time { margin-left: 40px; white-space: pre; }
-.kind-audio #viewer-osd { bottom: 380px; background: none; }
+.kind-audio #viewer-osd { bottom: 90px; background: none; }
+#viewer-bars { position: absolute; top: 150px; left: 160px; display: none; }
+.kind-audio #viewer-bars { display: block; }
 #viewer-subs { position: absolute; left: 160px; bottom: 70px; width: 1600px; text-align: center; white-space: pre-line; font-size: 52px; line-height: 1.25; color: #fff; text-shadow: 0 0 6px #000, 3px 3px 3px #000, -2px -2px 3px #000; }
 /* Keep subtitles above the control panel */
 #viewer-osd:not(.hidden) ~ #viewer-subs { bottom: 260px; }

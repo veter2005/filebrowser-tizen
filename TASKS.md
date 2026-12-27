@@ -24,7 +24,7 @@
 
 - `config.xml` — манифест Tizen (профиль tv-samsung, required_version 5.5).
 - `index.html`, `css/app.css` — разметка 1920×1080.
-- `js/storage.js` — настройки, `js/api.js` — API-клиент, `js/nav.js` — фокус/пульт, `js/grid.js` — плитки и миниатюры, `js/icons.js` — иконки типов файлов, `js/viewer.js` — фото и плеер, `js/orientation.js` — ориентация и поворот фото, `js/player.js` — AVPlay и HTML5, `js/audio.js` и `js/mkv.js` — звуковые дорожки, `js/subtitles.js` — субтитры, `js/app.js` — экраны и логика.
+- `js/storage.js` — настройки, `js/api.js` — API-клиент, `js/nav.js` — фокус/пульт, `js/grid.js` — плитки и миниатюры, `js/icons.js` — иконки типов файлов, `js/viewer.js` — фото и плеер, `js/visualizer.js` — спектр музыки (файл декодируется отдельно: ТВ не отдаёт звук в Web Audio), `js/orientation.js` — ориентация и поворот фото, `js/player.js` — AVPlay и HTML5, `js/audio.js` и `js/mkv.js` — звуковые дорожки, `js/subtitles.js` — субтитры, `js/app.js` — экраны и логика.
 - `icons/icon.png` — временная иконка-заглушка.
 
 ## Управление в просмотре

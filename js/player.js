@@ -44,10 +44,10 @@ function Html5Player(video, emit) {
 function AvPlayer(emit) {
   var av = webapis.avplay;
   var gen = 0; // late callbacks of a closed file are ignored
-  var ready, want, seeking, nextSeek, nextAudio, started, time, duration;
+  var ready, want, seeking, buffering, nextSeek, nextAudio, started, time, duration;
 
   function clear() {
-    ready = seeking = started = false;
+    ready = seeking = buffering = started = false;
     want = false;
     nextSeek = nextAudio = null;
     time = 0; duration = NaN;
@@ -70,6 +70,12 @@ function AvPlayer(emit) {
     } catch (e) { fail(e.name); }
   }
 
+  // Clears the "loading" message. The TV reports the end of buffering before the
+  // end of a seek, so this is called from both callbacks.
+  function settled() {
+    if (ready && !seeking && !buffering) emit(want ? 'playing' : 'seeked');
+  }
+
   function startSeek() {
     var my = gen, target = nextSeek;
     seeking = true;
@@ -80,7 +86,7 @@ function AvPlayer(emit) {
       seeking = false;
       emit('time');
       sync();
-      if (!want) emit('seeked');
+      settled();
     }
     av.seekTo(Math.round(target * 1000), done, done);
   }
@@ -113,8 +119,8 @@ function AvPlayer(emit) {
       try {
         av.open(url);
         av.setListener({
-          onbufferingstart: guard(function () { emit('waiting'); }),
-          onbufferingcomplete: guard(function () { if (ready && want && !seeking) emit('playing'); }),
+          onbufferingstart: guard(function () { buffering = true; emit('waiting'); }),
+          onbufferingcomplete: guard(function () { buffering = false; settled(); }),
           oncurrentplaytime: guard(function (ms) {
             if (seeking) return;
             time = ms / 1000;

@@ -149,7 +149,7 @@ var Viewer = (function () {
 
   // Called when playback starts and again when the names arrive.
   function updateAudio() {
-    audio = AudioTracks.merge(player.audioTracks(), mkvAudio);
+    audio = AudioTracks.merge(player.audioTracks(), mkvAudio, list[pos].name);
     if (audio.length > 1 && !audioChosen) {
       var best = AudioTracks.pick(audio, audioPref, audioIdx === null ? player.currentAudio() : audioIdx);
       // Samsung requires an explicit choice for files with several tracks.

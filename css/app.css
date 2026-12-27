@@ -42,6 +42,8 @@ body.avplay, .avplay #viewer { background: transparent; }
 #viewer-subs { position: absolute; left: 160px; bottom: 70px; width: 1600px; text-align: center; white-space: pre-line; font-size: 52px; line-height: 1.25; color: #fff; text-shadow: 0 0 6px #000, 3px 3px 3px #000, -2px -2px 3px #000; }
 /* Keep subtitles above the control panel */
 #viewer-osd:not(.hidden) ~ #viewer-subs { bottom: 260px; }
+#viewer-audionote { margin-top: 16px; color: #f6ae6b; }
+#viewer-audionote:empty { display: none; }
 #viewer-substatus { margin-left: auto; padding-left: 40px; flex-shrink: 0; color: #f6ae6b; }
 #viewer-hint { display: none; margin-top: 16px; font-size: 26px; color: #bbb; }
 .kind-video #viewer-hint { display: block; }

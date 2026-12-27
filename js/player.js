@@ -59,6 +59,19 @@ function AvPlayer(emit) {
     emit('error', /CONNECTION|TIMEOUT/i.test(String(type)) ? 'network' : 'format');
   }
 
+  // Tizen 5.5 reports an unknown error for a file whose only audio is DTS, but goes
+  // on playing the picture. It is a failure only if playback does not move.
+  function unknownError(type) {
+    var my = gen, from = time, tries = 0;
+    (function check() {
+      setTimeout(function () {
+        if (my !== gen || time !== from) return;
+        if ((!ready || !want || seeking || buffering) && ++tries < 10) return check();
+        fail(type);
+      }, 3000);
+    })();
+  }
+
   // Brings the player to the wanted state. No API call is allowed during a seek.
   function sync() {
     if (!ready || seeking) return;
@@ -129,7 +142,7 @@ function AvPlayer(emit) {
             emit('time');
           }),
           onstreamcompleted: guard(function () { emit('ended'); }),
-          onerror: guard(fail)
+          onerror: guard(function (type) { if (/^UNKNOWN_ERROR/.test(type)) unknownError(type); else fail(type); })
         });
         av.setDisplayRect(0, 0, 1920, 1080);
         av.setDisplayMethod('PLAYER_DISPLAY_MODE_LETTER_BOX');

@@ -2,7 +2,7 @@
 // only language and codec, which is not enough to tell several dubs apart.
 var Mkv = (function () {
   var SEGMENT = 0x18538067, CLUSTER = 0x1F43B675, TRACKS = 0x1654AE6B, TRACK = 0xAE;
-  var TYPE = 0x83, NAME = 0x536E, LANG = 0x22B59C, LANG_BCP47 = 0x22B59D, CODEC = 0x86, AUDIO = 0xE1, CHANNELS = 0x9F;
+  var TYPE = 0x83, NAME = 0x536E, LANG = 0x22B59C, LANG_BCP47 = 0x22B59D, CODEC = 0x86, AUDIO = 0xE1, CHANNELS = 0x9F, DEFAULT = 0x88;
 
   // Calls fn(id, start, end) for each child element; stops when fn returns false.
   function each(b, from, to, fn) {
@@ -32,7 +32,7 @@ var Mkv = (function () {
   function str(b, s, e) { return new TextDecoder('utf-8').decode(b.subarray(s, e)).replace(/\0+$/, ''); }
 
   function track(b, s, e) {
-    var t = { type: 0, title: '', lang: 'eng', codec: '', channels: 1 }; // defaults from the spec
+    var t = { type: 0, title: '', lang: 'eng', codec: '', channels: 1, isDefault: true }; // defaults from the spec
     var bcp = '';
     each(b, s, e, function (id, from, to) {
       if (id === TYPE) t.type = uint(b, from, to);
@@ -40,6 +40,7 @@ var Mkv = (function () {
       else if (id === LANG) t.lang = str(b, from, to);
       else if (id === LANG_BCP47) bcp = str(b, from, to);
       else if (id === CODEC) t.codec = str(b, from, to);
+      else if (id === DEFAULT) t.isDefault = uint(b, from, to) !== 0;
       else if (id === AUDIO) each(b, from, to, function (id2, s2, e2) { if (id2 === CHANNELS) t.channels = uint(b, s2, e2); });
     });
     if (bcp) t.lang = bcp;

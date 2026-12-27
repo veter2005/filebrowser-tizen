@@ -13,7 +13,7 @@ var Viewer = (function () {
   var gen = 0; // bumped on every open/close so that late events are ignored
   var html5 = null, avplay = null, player = null; // player: backend of the current file
   var subFiles = [], tracks = [], track = null, subsOff = false; // subtitles
-  var audio = [], audioIdx = null, audioPref = null, mkvAudio = [], audioChosen = false;
+  var audio = [], audioIdx = null, audioPref = null, mkvAudio = [], audioChosen = false, started = false;
   var menuTab = '', menuIdx = 0; // menuTab: '' (closed), 'audio', 'subs'
   var loader = null, seekTarget = null, seekTimer = null, osdTimer = null;
 
@@ -68,7 +68,8 @@ var Viewer = (function () {
     seekTarget = null;
     closeMenu();
     tracks = []; track = null;
-    audio = []; audioIdx = null; mkvAudio = []; audioChosen = false;
+    audio = []; audioIdx = null; mkvAudio = []; audioChosen = started = false;
+    audioNote('');
     Subtitles.stop($('viewer-subs'));
     subStatus('');
     if (loader) { loader.onload = loader.onerror = null; loader.src = ''; loader = null; }
@@ -143,19 +144,28 @@ var Viewer = (function () {
     Api.head(item.source, item.path, HEAD_BYTES).then(function (buf) {
       if (my !== gen) return;
       mkvAudio = Mkv.audioTracks(buf);
-      if (audio.length) updateAudio();
+      if (started) updateAudio();
     }).catch(function () {}); // tracks are listed without names
   }
 
   // Called when playback starts and again when the names arrive.
   function updateAudio() {
     audio = AudioTracks.merge(player.audioTracks(), mkvAudio, list[pos].name);
-    if (audio.length > 1 && !audioChosen) {
-      var best = AudioTracks.pick(audio, audioPref, audioIdx === null ? player.currentAudio() : audioIdx);
+    if (!audio.length) {
+      audioNote(AudioTracks.silent(mkvAudio));
+    } else if (!audioChosen) {
+      var best = AudioTracks.pick(audio, audioPref, audioIdx === null ? player.currentAudio() : audioIdx, mkvAudio);
+      audioNote(AudioTracks.note(mkvAudio, best));
       // Samsung requires an explicit choice for files with several tracks.
-      if (best.index !== audioIdx) selectAudio(best);
+      if (audio.length > 1 && best.index !== audioIdx) selectAudio(best);
     }
     if (menuTab) drawMenu();
+  }
+
+  function audioNote(text) {
+    if ($('viewer-audionote').textContent === text) return;
+    $('viewer-audionote').textContent = text;
+    if (text) showOsd();
   }
 
   function selectAudio(t) { audioIdx = t.index; player.selectAudio(t.index); }
@@ -165,7 +175,7 @@ var Viewer = (function () {
   function menuItems() {
     if (menuTab === 'audio') return audio.map(function (t, i) {
       return { label: AudioTracks.label(t, i), on: audio.length === 1 || t.index === audioIdx,
-        pick: function () { audioChosen = true; audioPref = t; selectAudio(t); if (player.paused) subStatus(PAUSE_NOTE); } };
+        pick: function () { audioChosen = true; audioPref = t; audioNote(''); selectAudio(t); if (player.paused) subStatus(PAUSE_NOTE); } };
     });
     return [{ label: 'Выключены', on: !track, pick: function () { subsOff = true; selectTrack(null); } }]
       .concat(tracks.map(function (t) {
@@ -186,8 +196,8 @@ var Viewer = (function () {
     $('menu-tab-audio').classList.toggle('active', menuTab === 'audio');
     $('menu-tab-subs').classList.toggle('active', menuTab === 'subs');
     var empty = menuTab === 'subs' ? (tracks.length ? '' : 'Субтитры не найдены')
-      : audio.length ? '' : player === avplay ? 'Список дорожек появится после начала воспроизведения'
-        : 'Выбор звуковой дорожки работает только на телевизоре';
+      : audio.length ? '' : AudioTracks.silent(mkvAudio) || (started && player === avplay) && 'Звуковых дорожек нет' || (player === avplay ? 'Список дорожек появится после начала воспроизведения'
+        : 'Выбор звуковой дорожки работает только на телевизоре');
     $('viewer-menu-empty').textContent = empty;
     $('viewer-menu').classList.remove('hidden');
     if (ul.children[menuIdx]) ul.children[menuIdx].scrollIntoView({ block: 'nearest' });
@@ -305,7 +315,7 @@ var Viewer = (function () {
     waiting: function () { message('Загрузка…'); },
     seeked: function () { message(''); },
     time: updateProgress,
-    started: updateAudio,
+    started: function () { started = true; updateAudio(); },
     blocked: function () { message('Нажмите Enter для воспроизведения'); showOsd(); },
     ended: function () { if (kind === 'video' || !step(1)) close(); },
     audioerror: function () {

@@ -34,11 +34,12 @@
 
   function connect() {
     var url = $('server-url').value.trim(), token = $('api-token').value.trim();
-    var user = $('username').value.trim();
+    var user = $('username').value.trim(), password = $('password').value;
+    if (user && password) token = ''; // a saved token may have expired
     $('connect-status').textContent = 'Проверка…';
     Api.configure(url, token);
     Api.health().then(function () {
-      return (!token && user) ? Api.login(user, $('password').value) : null;
+      return (!token && user) ? Api.login(user, password) : null;
     }).then(function () {
       return Api.sources();
     }).then(function (sources) {
@@ -49,7 +50,12 @@
       $('connect-status').textContent = '';
       if (sources.length === 1) return open(sources[0], '/', 0);
       showSources(0);
-    }).catch(function (e) { $('connect-status').textContent = 'Ошибка: ' + e.message; });
+    }).catch(function (e) {
+      var expired = e.status === 401 && token;
+      if (expired) $('api-token').value = '';
+      $('connect-status').textContent = expired ? 'Вход больше не действует: введите имя и пароль' :
+        e.status === 401 ? 'Неверное имя или пароль' : 'Ошибка: ' + e.message;
+    });
   }
 
   function breadcrumbs(parts) {

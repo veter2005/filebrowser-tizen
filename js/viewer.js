@@ -19,6 +19,7 @@ var Viewer = (function () {
   var TABS = ['audio', 'subs', 'list'];
   var asking = null, fromStart = false; // question "continue or from the start": saved position, choice
   var imageExif = 1; // EXIF orientation the shown picture still needs
+  var lastTime = 0, reopened = 0; // position of the video; when it was opened again after a false end
   var cancelImage = null, flipped = 0; // stops the requests of the current photo; time of the last flip
   var seekTarget = null, seekTimer = null, osdTimer = null;
 
@@ -115,6 +116,7 @@ var Viewer = (function () {
 
   function reset() {
     gen++;
+    lastTime = 0;
     pace = null; slow = holding = 0;
     clearTimeout(aheadTimer);
     showAhead(null);
@@ -455,10 +457,21 @@ var Viewer = (function () {
     pause: function () { Progress.update(player, true); screenSaver(true); updateProgress(); showOsd(); },
     waiting: function () { message('Загрузка…'); },
     seeked: function () { message(''); },
-    time: function () { updateProgress(); Progress.update(player); },
+    time: function () { lastTime = player.currentTime; updateProgress(); Progress.update(player); },
     started: function () { started = true; updateAudio(); },
     blocked: function () { message('Нажмите Enter для воспроизведения'); showOsd(); },
-    ended: function () { Progress.finish(); if (kind === 'video' || !step(1)) close(); },
+    ended: function () {
+      // A lost connection may look like the end of the file: go on from the same place.
+      var d = player.duration, t = lastTime;
+      if (kind === 'video' && t > 0 && d - t > Math.max(60, d * 0.05)) {
+        if (Date.now() - reopened < 30000) return ON.error('network');
+        reopened = Date.now();
+        player.stop();
+        return showMedia(list[pos], t);
+      }
+      Progress.finish();
+      if (kind === 'video' || !step(1)) close();
+    },
     seekfailed: function () { Progress.keep(); subStatus('ТВ не смог перемотать это видео'); showOsd(); },
     audioerror: function () {
       audioIdx = player.currentAudio();

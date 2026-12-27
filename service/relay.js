@@ -45,9 +45,9 @@ function request(method, u, headers) {
 var BLOCK = 512 * 1024, AHEAD_SEC = 300, BACK = 8, MIN_BLOCKS = 48, MAX_BLOCKS = 1024;
 var LOW_MEMORY = 220 * 1024 * 1024, STALL_MS = 3000, RETRIES = 8;
 // With asymmetric routing a firewall sees half of the traffic and drops every connection about
-// 35 s old, without an error. A connection is replaced before that: a fraction of a second
-// instead of the 4 s the watchdog needs.
-var ROTATE_MS = 25000;
+// 35 s old, without an error. Once that has happened, connections are replaced earlier: usually
+// a fraction of a second instead of the 4 s the watchdog needs.
+var ROTATE_MS = 25000, DROPPED_MS = 30000, dropped = false;
 // Data comes in pieces of 16 KB. Passing on each one takes a whole core of the TV.
 var FLUSH_MS = 40, PIECE = 256 * 1024;
 var cache = null; // one file at a time
@@ -65,7 +65,11 @@ function Cache(u) {
   var since = 0, flush = null; // since: when the connection was opened
   // A connection that went silent without an error
   var watchdog = setInterval(function () {
-    if (up && !held && Date.now() - lastData > STALL_MS) { stalls++; broken(up); }
+    if (up && !held && Date.now() - lastData > STALL_MS) {
+      stalls++;
+      if (upRes && Date.now() - since > DROPPED_MS) dropped = true;
+      broken(up);
+    }
   }, 1000);
 
   function cur() { return Math.floor(position / BLOCK); }
@@ -173,7 +177,7 @@ function Cache(u) {
   }
 
   // Keeps the upstream connection where it is needed.
-  function old() { return Date.now() - since > ROTATE_MS; }
+  function old() { return dropped && Date.now() - since > ROTATE_MS; }
   function pump() {
     if (dead || !meta || retry) return;
     var next = missing(cur()), end = Math.ceil(self.size / BLOCK), c = cur();

@@ -10,3 +10,29 @@ input, button { font: inherit; padding: 16px 24px; background: #222; color: #eee
 #file-list li { padding: 14px 24px; border: 3px solid transparent; border-radius: 8px; }
 #file-list li.dir::before { content: "[папка] "; color: #8ab4f8; }
 .focused { border-color: #4a9eff !important; background: #1e3350 !important; }
+#file-list li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#file-list li.image::before { content: "[фото] "; color: #81c995; }
+#file-list li.video::before { content: "[видео] "; color: #f6ae6b; }
+#file-list li.audio::before { content: "[аудио] "; color: #c58af9; }
+#list-empty { color: #999; }
+#path { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#title { flex-shrink: 0; }
+
+#viewer { position: fixed; top: 0; left: 0; width: 1920px; height: 1080px; background: #000; }
+#viewer-image, #viewer-video { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; display: none; }
+.kind-image #viewer-image[src], .kind-video #viewer-video { display: block; }
+#viewer-message { position: absolute; top: 490px; left: 260px; width: 1400px; text-align: center; font-size: 40px; padding: 24px 40px; background: rgba(0, 0, 0, .75); border-radius: 8px; }
+#viewer-osd { position: absolute; left: 0; bottom: 0; width: 100%; padding: 40px 60px 50px; background: rgba(0, 0, 0, .7); }
+#viewer-info { display: flex; justify-content: space-between; }
+#viewer-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#viewer-count { margin-left: 40px; flex-shrink: 0; color: #bbb; }
+#viewer-progress { display: flex; align-items: center; margin-top: 24px; }
+.kind-image #viewer-progress { display: none; }
+#viewer-track { flex: 1; height: 10px; background: #444; border-radius: 5px; overflow: hidden; }
+#viewer-bar { width: 0; height: 100%; background: #4a9eff; }
+#viewer-time { margin-left: 40px; white-space: pre; }
+.kind-audio #viewer-osd { bottom: 380px; background: none; }
+#toast { position: fixed; left: 60px; bottom: 60px; max-width: 1800px; padding: 24px 40px; background: #5c2b29; border-radius: 8px; }
+/* Must stay last: overrides display of the ids above. */
+.hidden, #screen-connect.hidden { display: none; }
+#viewer.hidden, #viewer-osd.hidden { display: none; }

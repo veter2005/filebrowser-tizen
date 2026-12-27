@@ -86,7 +86,7 @@ var Api = (function () {
       return mediaUrl('/api/resources/download', { source: source, file: file, inline: inline ? 'true' : '' });
     },
 
-    // size: small | large
+    // size: small (256) | large (640) | xlarge (1024) | original (HEIC/RAW rendered by server)
     previewUrl: function (source, path, size) {
       return mediaUrl('/api/resources/preview', { source: source, path: path, size: size || 'small' });
     }

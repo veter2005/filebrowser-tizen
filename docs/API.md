@@ -1,7 +1,7 @@
 # FileBrowser Quantum API — контракты для клиента
 
 Источник: `backend/swagger/docs/swagger.json` в [gtsteffaniak/filebrowser](https://github.com/gtsteffaniak/filebrowser) (ветка main, 2026-12-27).
-Тестовый инстанс: https://files.vmukha.cc — `/health` открыт, `/swagger/` требует авторизацию.
+Тестовый инстанс: https://files.vmukha.cc — `/health` открыт, `/swagger/` требует авторизацию. Проверено с API-токеном 2026-12-27: параметры эндпоинтов, которыми пользуется клиент, совпадают со Swagger инстанса.
 
 ## Авторизация
 
@@ -20,21 +20,21 @@
 |---|---|---|---|
 | GET | `/api/resources` | `source*`, `path*`, `content`, `metadata` | `FileInfo`: name, path, type, size, modified, hasPreview, `folders[]`, `files[]` (`ItemInfo`) |
 | GET | `/api/resources/items` | `source*`, `path*`, `only` | облегчённый список |
-| GET | `/api/resources/download` | `source*`, `file*`, `inline` | файл |
+| GET | `/api/resources/download` | `source*`, `file*`, `inline` | файл, поддерживает Range (206). `inline=true` для видео и аудио даёт 403 |
 | GET | `/api/resources/preview` | `source`, `path*`, `size` (small/large) | изображение |
 | GET | `/api/resources/preview/text` | `source*`, `path*` | текст |
-| POST | `/api/resources/view-token` | `source`, `hash` | `{viewToken, expiresAt}` |
+| POST | `/api/resources/view-token` | `source`, `hash` | `{viewToken, expiresAt}`; только для сессии после входа, API-токену отвечает 403 |
 | GET | `/api/resources/view` | `source*`, `file*`, `viewToken*` | файл по view-токену |
 
 ## Медиа
 
-- `GET /api/media/stream?source=&file=&viewToken=` — стриминг (нужен view-token).
+- `GET /api/media/stream?source=&file=&viewToken=` — стриминг (нужен view-token, поэтому с API-токеном недоступен). Клиент воспроизводит медиа через `/api/resources/download` без `inline`.
 - `GET /api/media/metadata?source=&path=&albumArt=` — `MediaMetadata` (title, artist, duration, codecs…).
 - `GET /api/media/subtitles?source=&path=&name=&embedded=`.
 
 ## Поиск
 
-- `GET /api/tools/search?query=&sources=&scope=&limit=` — `SearchResult[]`: path, source, type, size, modified, hasPreview.
+- `GET /api/tools/search?query=&scope=<источник>:<путь>&limit=` (или `sources=` вместо `scope`; `query` не короче 3 символов) — `SearchResult[]`: path, source, type, size, modified, hasPreview.
 
 ## Общие ссылки (без входа)
 

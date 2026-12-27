@@ -67,11 +67,21 @@ var Api = (function () {
       return req('/api/resources' + qs({ source: source, path: path || '/' }));
     },
 
-    // GET /api/tools/search?query=&sources=&scope=
-    search: function (query, source, scope) {
-      return req('/api/tools/search' + qs({ query: query, sources: source, scope: scope }));
+    // GET /api/tools/search?query=&scope=<source>:<path>&limit= -> SearchResult[]
+    // The server rejects queries shorter than SEARCH_MIN with HTTP 400.
+    SEARCH_MIN: 3,
+    search: function (query, source, path, limit) {
+      return req('/api/tools/search' + qs({ query: query, scope: source + ':' + (path || '/'), limit: limit }));
     },
 
+    // Audio/video. Must NOT set inline=true: the server answers 403 for media.
+    // /api/media/stream needs a view token, which API tokens cannot obtain,
+    // so plain download (supports Range, i.e. seeking) is used for both auth types.
+    playUrl: function (source, file) {
+      return mediaUrl('/api/resources/download', { source: source, file: file });
+    },
+
+    // inline=true is for images and documents only, see playUrl.
     downloadUrl: function (source, file, inline) {
       return mediaUrl('/api/resources/download', { source: source, file: file, inline: inline ? 'true' : '' });
     },

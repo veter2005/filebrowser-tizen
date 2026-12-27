@@ -1,5 +1,5 @@
 (function () {
-  var state = { path: '/', history: [], screen: 'connect' };
+  var state = { source: '', path: '/', history: [], screen: 'connect' };
   var $ = function (id) { return document.getElementById(id); };
 
   function registerKeys() {
@@ -22,25 +22,32 @@
   function connect() {
     var url = $('server-url').value.trim(), token = $('api-token').value.trim();
     $('connect-status').textContent = 'Проверка…';
+    var user = $('username').value.trim();
     Api.configure(url, token);
     Api.health().then(function () {
-      Storage.save({ url: url, token: token });
+      return (!token && user) ? Api.login(user, $('password').value) : null;
+    }).then(function () {
+      return Api.sources();
+    }).then(function (sources) {
+      if (!sources.length) throw new Error('у пользователя нет источников');
+      state.source = sources[0]; // TODO task 7: source picker
+      Storage.save({ url: url, token: Api.getToken(), source: state.source });
       open('/');
     }).catch(function (e) { $('connect-status').textContent = 'Ошибка: ' + e.message; });
   }
 
   function open(path, isBack) {
-    Api.list(path).then(function (data) {
+    Api.list(state.source, path).then(function (data) {
       if (!isBack && state.screen === 'browse') state.history.push(state.path);
       state.path = path;
       $('path').textContent = path;
       var entries = (data.folders || []).map(function (f) { f.isDir = true; return f; })
-        .concat(data.files || []).concat(data.items || []);
+        .concat(data.files || []);
       var ul = $('file-list'); ul.innerHTML = '';
       entries.forEach(function (e) {
         var li = document.createElement('li');
         li.textContent = e.name;
-        if (e.isDir || e.type === 'directory') li.className = 'dir';
+        if (e.isDir) li.className = 'dir';
         li.dataset.path = (path.replace(/\/$/, '') + '/' + e.name);
         ul.appendChild(li);
       });
@@ -76,7 +83,7 @@
   window.onload = function () {
     registerKeys();
     var s = Storage.load();
-    if (s.url) { $('server-url').value = s.url; $('api-token').value = s.token || ''; }
+    if (s.url) { $('server-url').value = s.url; $('api-token').value = s.token || ''; state.source = s.source || ''; }
     show('connect');
     $('btn-connect').addEventListener('click', connect);
   };

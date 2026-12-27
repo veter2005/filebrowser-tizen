@@ -1,30 +1,84 @@
-// Minimal FileBrowser Quantum API client (task 6). Auth: Bearer API token.
-// TODO: verify endpoint params against /swagger/ of a real instance (task 3).
+// FileBrowser Quantum API client. Contracts taken from
+// gtsteffaniak/filebrowser backend/swagger/docs/swagger.json (see docs/API.md).
+// Auth: "Authorization: Bearer <token>" — either a long-lived API token
+// (created in UI / POST /api/auth/token) or a JWT returned by /api/auth/login.
 var Api = (function () {
   var base = '', token = '';
+
+  function qs(params) {
+    var out = [];
+    for (var k in params) {
+      if (params[k] !== undefined && params[k] !== null && params[k] !== '') {
+        out.push(encodeURIComponent(k) + '=' + encodeURIComponent(params[k]));
+      }
+    }
+    return out.length ? '?' + out.join('&') : '';
+  }
+
   function req(path, opts) {
     opts = opts || {};
     var headers = opts.headers || {};
-    if (token) headers['Authorization'] = 'Bearer ' + token;
+    if (token && !opts.noAuth) headers['Authorization'] = 'Bearer ' + token;
     return fetch(base + path, { method: opts.method || 'GET', headers: headers })
       .then(function (r) {
-        if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + path);
+        if (!r.ok) {
+          var err = new Error('HTTP ' + r.status + ' ' + path);
+          err.status = r.status;
+          throw err;
+        }
         var ct = r.headers.get('content-type') || '';
         return ct.indexOf('json') >= 0 ? r.json() : r.text();
       });
   }
+
+  // Media URLs are consumed by <img>/<video>/AVPlay which can't send headers,
+  // so the token is passed as ?auth=.
+  // Supported in backend/internal/web/auth.go; alternative: /api/resources/view-token.
+  function mediaUrl(path, params) {
+    params.auth = token;
+    return base + path + qs(params);
+  }
+
   return {
-    configure: function (url, t) { base = url.replace(/\/+$/, ''); token = t || ''; },
-    health: function () { return req('/health'); },
-    list: function (path, source) {
-      var q = '?path=' + encodeURIComponent(path || '/');
-      if (source) q += '&source=' + encodeURIComponent(source);
-      return req('/api/resources' + q);
+    configure: function (url, t) { base = (url || '').replace(/\/+$/, ''); token = t || ''; },
+    getToken: function () { return token; },
+
+    health: function () { return req('/health', { noAuth: true }); },
+
+    // POST /api/auth/login?username=..  X-Password: urlencoded password. Returns JWT string.
+    login: function (username, password, otp) {
+      var h = { 'X-Password': encodeURIComponent(password) };
+      if (otp) h['X-Secret'] = otp;
+      return req('/api/auth/login' + qs({ username: username }), { method: 'POST', headers: h, noAuth: true })
+        .then(function (jwt) { token = String(jwt).trim(); return token; });
     },
-    downloadUrl: function (path, source) {
-      var q = '?files=' + encodeURIComponent(path);
-      if (source) q += '&source=' + encodeURIComponent(source);
-      return base + '/api/resources/download' + q;
+
+    // GET /api/users?username=self -> user with scopes[] (scope.name = source name)
+    self: function () { return req('/api/users' + qs({ username: 'self' })); },
+
+    sources: function () {
+      return this.self().then(function (u) {
+        return (u.scopes || []).map(function (s) { return s.name; });
+      });
+    },
+
+    // GET /api/resources?source=&path= -> FileInfo {folders[], files[], ...}
+    list: function (source, path) {
+      return req('/api/resources' + qs({ source: source, path: path || '/' }));
+    },
+
+    // GET /api/tools/search?query=&sources=&scope=
+    search: function (query, source, scope) {
+      return req('/api/tools/search' + qs({ query: query, sources: source, scope: scope }));
+    },
+
+    downloadUrl: function (source, file, inline) {
+      return mediaUrl('/api/resources/download', { source: source, file: file, inline: inline ? 'true' : '' });
+    },
+
+    // size: small | large
+    previewUrl: function (source, path, size) {
+      return mediaUrl('/api/resources/preview', { source: source, path: path, size: size || 'small' });
     }
   };
 })();

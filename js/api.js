@@ -4,7 +4,7 @@
 // (created in UI / POST /api/auth/token) or a JWT returned by /api/auth/login.
 var Api = (function () {
   var base = '', token = '', user = {};
-  var LIST_MS = 10000, LIST_RETRY_MS = 30000;
+  var LIST_MS = 10000, LIST_RETRY_MS = 30000, LOGIN_MS = 15000;
 
   function qs(params) {
     var out = [];
@@ -34,6 +34,20 @@ var Api = (function () {
       });
   }
 
+  // req with a time limit. retryMs: limit of the second try, 0 for a single one.
+  function limited(path, opts, ms, retryMs) {
+    return new Promise(function (resolve, reject) {
+      var ctl = new AbortController();
+      var timer = setTimeout(function () {
+        ctl.abort();
+        if (retryMs) resolve(limited(path, opts, retryMs, 0));
+        else reject(new Error('сервер не отвечает'));
+      }, ms);
+      function end(fn) { return function (x) { clearTimeout(timer); fn(x); }; } // does nothing after the time is out
+      req(path, { method: opts.method, headers: opts.headers, noAuth: opts.noAuth, signal: ctl.signal }).then(end(resolve), end(reject));
+    });
+  }
+
   // Media URLs are consumed by <img>/<video>/AVPlay which can't send headers,
   // so the token is passed as ?auth=.
   // Supported in backend/internal/web/auth.go; alternative: /api/resources/view-token.
@@ -46,18 +60,18 @@ var Api = (function () {
     configure: function (url, t) { base = (url || '').replace(/\/+$/, ''); token = t || ''; },
     getToken: function () { return token; },
 
-    health: function () { return req('/health', { noAuth: true }); },
+    health: function () { return limited('/health', { noAuth: true }, LIST_MS, LIST_MS); },
 
     // POST /api/auth/login?username=..  X-Password: urlencoded password. Returns JWT string.
     login: function (username, password, otp) {
       var h = { 'X-Password': encodeURIComponent(password) };
       if (otp) h['X-Secret'] = otp;
-      return req('/api/auth/login' + qs({ username: username }), { method: 'POST', headers: h, noAuth: true })
+      return limited('/api/auth/login' + qs({ username: username }), { method: 'POST', headers: h, noAuth: true }, LOGIN_MS, 0)
         .then(function (jwt) { token = String(jwt).trim(); return token; });
     },
 
     // GET /api/users?username=self -> user with scopes[] (scope.name = source name)
-    self: function () { return req('/api/users' + qs({ username: 'self' })); },
+    self: function () { return limited('/api/users' + qs({ username: 'self' }), {}, LOGIN_MS, 0); },
 
     sources: function () {
       return this.self().then(function (u) {
@@ -73,20 +87,7 @@ var Api = (function () {
     // GET /api/resources?source=&path= -> FileInfo {folders[], files[], ...}
     // A connection may go silent without an error: the first try is dropped and repeated.
     list: function (source, path) {
-      function attempt(ms, retry) {
-        var ctl = new AbortController(), late = false;
-        var timer = setTimeout(function () { late = true; ctl.abort(); }, ms);
-        return req('/api/resources' + qs({ source: source, path: path || '/' }), { signal: ctl.signal }).then(function (data) {
-          clearTimeout(timer);
-          return data;
-        }, function (e) {
-          clearTimeout(timer);
-          if (!late) throw e;
-          if (retry) return attempt(LIST_RETRY_MS, false);
-          throw new Error('сервер не отвечает');
-        });
-      }
-      return attempt(LIST_MS, true);
+      return limited('/api/resources' + qs({ source: source, path: path || '/' }), {}, LIST_MS, LIST_RETRY_MS);
     },
 
     // GET /api/tools/search?query=&scope=<source>:<path>&limit= -> SearchResult[]

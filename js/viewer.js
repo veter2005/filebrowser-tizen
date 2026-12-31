@@ -15,6 +15,7 @@ var Viewer = (function () {
   var html5 = null, avplay = null, player = null; // player: backend of the current file
   var subFiles = [], tracks = [], track = null, subsOff = false; // subtitles
   var audio = [], audioIdx = null, audioPref = null, mkvAudio = [], audioChosen = false, started = false;
+  var audioAgain = null; // track to switch on after the file was opened again
   var menuTab = '', menuIdx = 0; // menuTab: '' (closed) or one of TABS
   var TABS = ['audio', 'subs', 'list'];
   var asking = null, fromStart = false; // question "continue or from the start": saved position, choice
@@ -124,7 +125,7 @@ var Viewer = (function () {
     seekTarget = null;
     closeMenu();
     tracks = []; track = null;
-    audio = []; audioIdx = null; mkvAudio = []; audioChosen = started = false;
+    audio = []; audioIdx = audioAgain = null; mkvAudio = []; audioChosen = started = false;
     audioNote('');
     Subtitles.stop($('viewer-subs'));
     subStatus('');
@@ -213,6 +214,11 @@ var Viewer = (function () {
     audio = AudioTracks.merge(player.audioTracks(), mkvAudio, list[pos].name);
     if (!audio.length) {
       audioNote(AudioTracks.silent(mkvAudio));
+    } else if (audioAgain !== null) {
+      // The player starts every file with its default track.
+      var again = audio.filter(function (t) { return t.index === audioAgain; })[0];
+      audioAgain = null;
+      if (again) selectAudio(again);
     } else if (!audioChosen) {
       var best = AudioTracks.pick(audio, audioPref, audioIdx === null ? player.currentAudio() : audioIdx, mkvAudio);
       audioNote(AudioTracks.note(mkvAudio, best));
@@ -228,7 +234,10 @@ var Viewer = (function () {
     if (text) showOsd();
   }
 
-  function selectAudio(t) { audioIdx = t.index; player.selectAudio(t.index); }
+  function selectAudio(t) {
+    audioIdx = t.index;
+    if (started) player.selectAudio(t.index); else audioAgain = t.index;
+  }
 
   // --- Menu: audio and subtitles ---
 
@@ -384,7 +393,8 @@ var Viewer = (function () {
     return false;
   }
 
-  function showMedia(item, from) {
+  // again: the same file after a false end; the chosen subtitles stay
+  function showMedia(item, from, again) {
     message('Загрузка…');
     player = kind === 'video' && avplay || html5;
     if (player === avplay) {
@@ -401,6 +411,7 @@ var Viewer = (function () {
       if (from) p.seek(from); // done before the first frame
       watchAhead();
     });
+    if (again) return;
     if (kind === 'video') findTracks(item); else Visualizer.start($('viewer-bars'), player, item);
   }
 
@@ -467,7 +478,9 @@ var Viewer = (function () {
         if (Date.now() - reopened < 30000) return ON.error('network');
         reopened = Date.now();
         player.stop();
-        return showMedia(list[pos], t);
+        audioAgain = audioIdx;
+        started = false;
+        return showMedia(list[pos], t, true);
       }
       Progress.finish();
       if (kind === 'video' || !step(1)) close();

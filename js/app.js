@@ -1,7 +1,7 @@
 (function () {
   // source === null means the list of sources is shown.
   var state = { sources: [], source: null, path: '/', entries: [], history: [], screen: 'connect' };
-  var loading = 0, goingBack = 0, toastTimer = null;
+  var loading = 0, goingBack = 0, toastTimer = null, connecting = false;
   var $ = function (id) { return document.getElementById(id); };
 
   function registerKeys() {
@@ -35,6 +35,10 @@
   function connect() {
     var url = $('server-url').value.trim(), token = $('api-token').value.trim();
     var user = $('username').value.trim(), password = $('password').value;
+    if (connecting) return;
+    if (!url) { $('connect-status').textContent = 'Введите адрес сервера'; return; }
+    if (!/^https?:\/\//i.test(url)) $('server-url').value = url = 'https://' + url;
+    connecting = true;
     if (user && password) token = ''; // a saved token may have expired
     $('connect-status').textContent = 'Проверка…';
     Api.configure(url, token);
@@ -55,7 +59,7 @@
       if (expired) $('api-token').value = '';
       $('connect-status').textContent = expired ? 'Вход больше не действует: введите имя и пароль' :
         e.status === 401 ? 'Неверное имя или пароль' : 'Ошибка: ' + e.message;
-    });
+    }).then(function () { connecting = false; });
   }
 
   function breadcrumbs(parts) {

@@ -8,7 +8,7 @@ var PORT = 28471, IDLE_MS = 10 * 60 * 1000, FORGET_MS = 90 * 1000;
 var server = null, key = null, open = 0, lastUse = Date.now(), timer = null;
 var agent = null;
 
-// The TV's own list is older than the Let's Encrypt root.
+// Node.js 4.4 does not give out its own list: there only roots.pem counts (Let's Encrypt, Google).
 function httpsAgent() {
   if (!agent) agent = new https.Agent({ ca: roots(), keepAlive: false });
   return agent;
@@ -44,6 +44,9 @@ function request(method, u, headers) {
 // player's position, whether or not the player is reading, so it goes on during a pause.
 var BLOCK = 512 * 1024, AHEAD_SEC = 300, BACK = 8, MIN_BLOCKS = 48, MAX_BLOCKS = 1024;
 var LOW_MEMORY = 220 * 1024 * 1024, STALL_MS = 3000, RETRIES = 8;
+// How long the answer to a new connection may take, by attempt: a sleeping disk needs time to
+// start. Before the first answer for a file these are all the attempts there are.
+var ANSWER_MS = [5000, 10000, 20000];
 // With asymmetric routing a firewall sees half of the traffic and drops every connection about
 // 35 s old, without an error. Once that has happened, connections are replaced earlier: usually
 // a fraction of a second instead of the 4 s the watchdog needs.
@@ -65,7 +68,8 @@ function Cache(u) {
   var since = 0, flush = null; // since: when the connection was opened
   // A connection that went silent without an error
   var watchdog = setInterval(function () {
-    if (up && !held && Date.now() - lastData > STALL_MS) {
+    var wait = upRes ? STALL_MS : ANSWER_MS[Math.min(failures, ANSWER_MS.length - 1)];
+    if (up && !held && Date.now() - lastData > wait) {
       stalls++;
       if (upRes && Date.now() - since > DROPPED_MS) dropped = true;
       broken(up);
@@ -115,7 +119,8 @@ function Cache(u) {
   function broken(r) {
     if (r !== up || dead) return;
     dropUp();
-    if (!meta || ++failures > RETRIES) return self.close();
+    if (++failures > (meta ? RETRIES : ANSWER_MS.length - 1)) return self.close();
+    if (!meta) return connect(cur());
     retry = setTimeout(function () { retry = null; pump(); }, Math.min(5000, 250 * failures * failures));
   }
 

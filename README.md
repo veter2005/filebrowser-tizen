@@ -2,7 +2,7 @@
 
 Клиент [FileBrowser Quantum](https://github.com/gtsteffaniak/filebrowser) для Samsung TV на Tizen: папки, фото, видео и музыка с управлением от пульта. Tizen TV client for FileBrowser Quantum; the interface is in Russian.
 
-Текущая версия: 0.8.4.
+Текущая версия: 0.8.5.
 
 ## Возможности
 

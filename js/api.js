@@ -20,8 +20,9 @@ var Api = (function () {
     opts = opts || {};
     var headers = opts.headers || {};
     if (token && !opts.noAuth) headers['Authorization'] = 'Bearer ' + token;
-    return fetch(base + path, { method: opts.method || 'GET', headers: headers, signal: opts.signal })
-      .then(function (r) {
+    return Relay.start().then(function () {
+      return fetch(Relay.page(base + path), { method: opts.method || 'GET', headers: headers, signal: opts.signal });
+    }).then(function (r) {
         if (!r.ok) {
           var err = new Error('HTTP ' + r.status + ' ' + path);
           err.status = r.status;
@@ -117,8 +118,10 @@ var Api = (function () {
     // ctl: optional AbortController of the caller.
     head: function (source, path, bytes, ctl) {
       ctl = ctl || new AbortController();
-      return fetch(base + '/api/resources/download' + qs({ source: source, file: path }), {
-        headers: { Authorization: 'Bearer ' + token, Range: 'bytes=0-' + (bytes - 1) }, signal: ctl.signal
+      return Relay.start().then(function () {
+        return fetch(Relay.page(base + '/api/resources/download' + qs({ source: source, file: path })), {
+          headers: { Authorization: 'Bearer ' + token, Range: 'bytes=0-' + (bytes - 1) }, signal: ctl.signal
+        });
       }).then(function (r) {
         if (r.status !== 206) { ctl.abort(); throw new Error('HTTP ' + r.status); }
         return r.arrayBuffer();
@@ -134,12 +137,12 @@ var Api = (function () {
 
     // inline=true is for images and documents only, see playUrl.
     downloadUrl: function (source, file, inline) {
-      return mediaUrl('/api/resources/download', { source: source, file: file, inline: inline ? 'true' : '' });
+      return Relay.page(mediaUrl('/api/resources/download', { source: source, file: file, inline: inline ? 'true' : '' }));
     },
 
     // size: small (256) | large (640) | xlarge (1024) | original (HEIC/RAW rendered by server)
     previewUrl: function (source, path, size) {
-      return mediaUrl('/api/resources/preview', { source: source, path: path, size: size || 'small' });
+      return Relay.page(mediaUrl('/api/resources/preview', { source: source, path: path, size: size || 'small' }));
     }
   };
 })();

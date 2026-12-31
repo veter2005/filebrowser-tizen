@@ -4,7 +4,7 @@
 // answer with the usual capital letters.
 // Node.js is 4.4 on Tizen 5.5: ES5 only.
 var http = require('http'), https = require('https'), url = require('url'), fs = require('fs'), path = require('path');
-var PORT = 28471, IDLE_MS = 10 * 60 * 1000, FORGET_MS = 90 * 1000;
+var VERSION = 2, PORT = 28471, IDLE_MS = 10 * 60 * 1000, FORGET_MS = 90 * 1000;
 var server = null, key = null, open = 0, lastUse = Date.now(), timer = null;
 var agent = null;
 
@@ -260,7 +260,7 @@ function Cache(u) {
 
   this.info = function () {
     var bytes = Math.max(0, Math.min(self.size, missing(cur()) * BLOCK) - position);
-    return { position: position, ahead: bytes, size: self.size, memory: count * BLOCK, limit: limit * BLOCK, free: freeMemory(), readers: readers.length, connects: connects, stalls: stalls, total: total,
+    return { v: VERSION, position: position, ahead: bytes, size: self.size, memory: count * BLOCK, limit: limit * BLOCK, free: freeMemory(), readers: readers.length, connects: connects, stalls: stalls, total: total,
       full: held || missing(cur()) * BLOCK >= self.size };
   };
 
@@ -285,11 +285,12 @@ function handle(req, res) {
   if (!key && q.init && /^[0-9a-f]{32}$/.test(q.k)) key = q.k;
   if (!key || q.k !== key) { res.writeHead(403); return res.end(); }
   lastUse = Date.now();
+  // v: 2 - knows p=1. An older process may outlive an update of the app.
   if (!q.u) {
     if (q.close && cache) cache.close();
     if (q.d && cache) cache.duration = Number(q.d) || 0;
     res.writeHead(200, { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-    return res.end(JSON.stringify(cache ? cache.info() : { node: process.version, free: freeMemory() }));
+    return res.end(JSON.stringify(cache ? cache.info() : { v: VERSION, node: process.version, free: freeMemory() }));
   }
   if (!/^https?:/.test(q.u)) { res.writeHead(400); return res.end(); }
   var done = false;
@@ -297,7 +298,8 @@ function handle(req, res) {
   function end() { if (!done) { done = true; open--; lastUse = Date.now(); } }
   res.on('close', end);
   res.on('finish', end);
-  if (req.method !== 'GET') return direct(req, res, q.u);
+  // p: a request of the page itself (folder, photo, login); it must not replace the film in the cache.
+  if (q.p || req.method !== 'GET') return direct(req, res, q.u);
   if (!cache || cache.u !== q.u) {
     if (cache) cache.close();
     cache = new Cache(q.u);
@@ -308,7 +310,7 @@ function handle(req, res) {
 // Without the cache
 function direct(req, res, u) {
   var headers = {};
-  ['range', 'if-range', 'user-agent', 'accept'].forEach(function (h) { if (req.headers[h]) headers[capital(h)] = req.headers[h]; });
+  ['range', 'if-range', 'user-agent', 'accept', 'authorization', 'x-password', 'x-secret'].forEach(function (h) { if (req.headers[h]) headers[capital(h)] = req.headers[h]; });
   var up = request(req.method, u, headers);
   up.on('response', function (r) {
     res.writeHead(r.statusCode, copyHeaders(r.headers));

@@ -3,11 +3,17 @@
 var Relay = (function () {
   var BASE = 'http://127.0.0.1:28471/', PING_MS = 60000;
   var needed = typeof tizen !== 'undefined';
-  var key = '', ready = false, starting = null;
+  // Chromium 69 loses every second HTTP/2 request to Cloudflare (the connection breaks after the
+  // first answer), and the page cannot switch HTTP/2 off. The service speaks HTTP/1.1.
+  var oldBrowser = Number((/Chrome\/(\d+)/.exec(navigator.userAgent) || / (\d+)\.\d+\.\d+\.\d+\//.exec(navigator.userAgent) || [])[1]) < 100;
+  var key = '', ready = false, pages = false, starting = null;
 
   // init: a service that has just started takes the key of its first caller
   function ping() {
-    return fetch(BASE + '?init=1&k=' + key).then(function (r) { ready = r.ok; }, function () { ready = false; });
+    return fetch(BASE + '?init=1&k=' + key).then(function (r) {
+      if (!r.ok) throw new Error();
+      return r.json();
+    }).then(function (s) { ready = true; pages = oldBrowser && s.v >= 2; }, function () { ready = pages = false; });
   }
 
   // Tizen 9+ reports success for launchAppControl but starts nothing; the Service class works there.
@@ -69,6 +75,8 @@ var Relay = (function () {
         .then(function (r) { return r.json(); }).then(function (s) { return s.size ? s : null; }, function () { return null; });
     },
     release: function () { if (ready) fetch(BASE + '?close=1&k=' + key).catch(function () {}); },
+    // For requests of the page itself: folders, photos, login.
+    page: function (u) { return pages ? BASE + '?p=1&k=' + key + '&u=' + encodeURIComponent(u) : u; },
     url: function (u) { return ready ? BASE + '?k=' + key + '&u=' + encodeURIComponent(u) : u; }
   };
 })();
